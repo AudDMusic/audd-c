@@ -119,6 +119,43 @@ void test_notification_with_wrong_types(void)
     audd_stream_callback_notification_free(n);
 }
 
+/* A number that doesn't fit the field's type leaves only that field at 0. */
+void test_numbers_that_do_not_fit(void)
+{
+    static const char *const numbers[] = {
+        "2147483648", "-2147483649", "5000000000", "\"5000000000\"", "1e19", "-1e19",
+        "99999999999999999999", "\"99999999999999999999\"",
+    };
+    for (size_t i = 0; i < sizeof(numbers) / sizeof(numbers[0]); ++i) {
+        const char *x = numbers[i];
+        char body[512];
+        snprintf(body, sizeof(body),
+                 "{\"result\":{\"radio_id\":7,\"play_length\":%s,"
+                 "\"results\":[{\"title\":\"T\",\"score\":%s,\"audio_id\":%s}]}}", x, x, x);
+        audd_stream_callback_match_t *m = parse_match(body);
+        const audd_stream_callback_song_t *song = audd_stream_callback_match_get_song(m);
+        TEST_ASSERT_EQUAL_INT64(7, audd_stream_callback_match_get_radio_id(m));
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, audd_stream_callback_match_get_play_length(m), x);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, audd_stream_callback_song_get_score(song), x);
+        TEST_ASSERT_EQUAL_STRING("T", audd_stream_callback_song_get_title(song));
+        audd_stream_callback_match_free(m);
+
+        audd_stream_callback_notification_t *n = NULL;
+        char *err = NULL;
+        m = NULL;
+        snprintf(body, sizeof(body),
+                 "{\"notification\":{\"radio_id\":%s,\"notification_code\":%s,"
+                 "\"notification_message\":\"can't connect\"},\"time\":%s}", x, x, x);
+        parse(body, &m, &n, &err);
+        TEST_ASSERT_NOT_NULL_MESSAGE(n, body);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, audd_stream_callback_notification_get_radio_id(n), x);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, audd_stream_callback_notification_get_code(n), x);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, audd_stream_callback_notification_get_time(n), x);
+        TEST_ASSERT_EQUAL_STRING("can't connect", audd_stream_callback_notification_get_message(n));
+        audd_stream_callback_notification_free(n);
+    }
+}
+
 void test_notification_of_the_wrong_kind_never_hides_a_result(void)
 {
     static const char *const bodies[] = {
@@ -186,6 +223,7 @@ int main(void)
     RUN_TEST(test_parse_notification);
     RUN_TEST(test_match_with_wrong_types);
     RUN_TEST(test_notification_with_wrong_types);
+    RUN_TEST(test_numbers_that_do_not_fit);
     RUN_TEST(test_notification_of_the_wrong_kind_never_hides_a_result);
     RUN_TEST(test_not_a_callback);
     RUN_TEST(test_neither_result_nor_notification);

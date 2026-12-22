@@ -218,7 +218,8 @@ const char *audd_json_get_string(const cJSON *obj, const char *key)
 
 int audd_json_get_int(const cJSON *obj, const char *key, int def)
 {
-    return (int)audd_json_get_int64(obj, key, def);
+    int64_t v = audd_json_get_int64(obj, key, def);
+    return v > INT_MAX || v < INT_MIN ? def : (int)v;
 }
 
 int64_t audd_json_get_int64(const cJSON *obj, const char *key, int64_t def)
