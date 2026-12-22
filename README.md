@@ -333,17 +333,18 @@ receive matches via a callback URL or longpoll for them.
 /* 1. Tell AudD where to POST recognition results for your account. */
 const char *want[] = { "apple_music", "spotify", NULL };
 audd_streams_set_callback_url_options_t opts = { want };
-audd_streams_set_callback_url(client, "https://your.app/audd/callback", &opts);
+audd_error_t e = audd_streams_set_callback_url(client, "https://your.app/audd/callback", &opts);
 
 /* 2. Add streams to monitor. */
 audd_add_stream_request_t r1 = { "https://example.com/radio.m3u8", 1, NULL };
 audd_add_stream_request_t r2 = { "twitch:somechannel", 2, NULL };
-audd_streams_add(client, &r1);
-audd_streams_add(client, &r2);
+if (e == AUDD_OK) e = audd_streams_add(client, &r1);
+if (e == AUDD_OK) e = audd_streams_add(client, &r2);
 
 /* 3. Inspect what you have configured. */
 audd_stream_list_t *list = NULL;
-audd_streams_list(client, &list);
+if (e == AUDD_OK) e = audd_streams_list(client, &list);
+if (e != AUDD_OK) fprintf(stderr, "%s\n", audd_last_error_message(client));
 for (size_t i = 0; i < audd_stream_list_count(list); ++i) {
     const audd_stream_t *s = audd_stream_list_at(list, i);
     printf("%d %s running=%d\n",
