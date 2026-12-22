@@ -48,9 +48,9 @@ cmake --build build -j
 - Every object the API hands out has a matching `audd_*_free`; coerced strings follow the same ownership rules as native ones. Allocate with `audd_malloc` / `audd_realloc` / `audd_free` (`src/audd_alloc.c`), never raw `malloc`, so a caller's `audd_set_allocator` covers every allocation.
 - Public symbols keep the `audd_` prefix (`AUDD_` for macros and enum values). In prose and comments the brand is `AudD`, never `Audd`.
 - Fields outside the typed surface stay reachable through the `*_extra(obj, "key")` accessors; `extra_parameters` on the options structs sends form fields the typed options don't cover.
-- Recognition isn't retried once the upload has finished, and custom catalog uploads are never retried automatically.
+- Recognition is retried only when no connection could be made and after a 5xx, and custom catalog uploads are never retried automatically.
 - README.md is the full reference. Update it when the public API changes.
-- The version is `AUDD_VERSION` in `include/audd_version.h` and `VERSION` in `CMakeLists.txt`; consumers pin release tags such as `v1.5.20`. Don't tag unless asked.
+- The version is `AUDD_VERSION` in `include/audd_version.h` and `VERSION` in `CMakeLists.txt`; consumers pin release tags such as `v1.6.0`. Don't tag unless asked.
 
 ## Using this SDK in another project
 
@@ -60,7 +60,7 @@ From the README (CMake):
 include(FetchContent)
 FetchContent_Declare(audd
     GIT_REPOSITORY https://github.com/AudDMusic/audd-c.git
-    GIT_TAG        v1.5.20
+    GIT_TAG        v1.6.0
 )
 FetchContent_MakeAvailable(audd)
 

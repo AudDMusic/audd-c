@@ -191,6 +191,10 @@ struct audd_client {
     char *ca_bundle_path;        /* heap or NULL — immutable after create */
     char *api_base;              /* heap or NULL — test hook, see below */
 
+    /* audd_client_set_on_deprecation: set before the client is used */
+    audd_on_deprecation_fn on_deprecation;
+    void *on_deprecation_user_data;
+
     /* last-error scratch state — guarded by `lock` */
     char *last_error_message;    /* heap or NULL */
     int   last_error_code;       /* AudD numeric */
@@ -210,7 +214,7 @@ struct audd_client {
 /* 1 once audd_client_close has been called on `client`. */
 int audd_client_is_closed(audd_client_t *client);
 
-/* Base URL for api.audd.io requests that go through it (streams, longpoll,
+/* Base URL for every api.audd.io request (recognition, streams, longpoll,
  * custom catalog): "https://api.audd.io" unless the test suite pointed the
  * client at a local server with audd_client_set_api_base_for_testing
  * (call it before the client is used; NULL restores the default). */
@@ -281,7 +285,8 @@ const char *audd_json_extra(cJSON *raw, const char *key, const char *const *type
 /* Inspect "status" / "error" / "result" of a top-level response and return
  * an audd_error_t. On error, sets the client's last-error state. On 51 +
  * usable result, rewrites body to look like a success and returns AUDD_OK
- * (deprecation pass-through). */
+ * (deprecation pass-through). The message of a code-51 error or warning goes
+ * to the client's on_deprecation function. */
 audd_error_t audd_decode_or_raise(audd_client_t *client,
                                   audd_http_response_t *resp,
                                   int custom_catalog_context);

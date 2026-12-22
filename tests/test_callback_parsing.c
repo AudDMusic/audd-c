@@ -73,16 +73,95 @@ void test_parse_notification(void)
     audd_stream_callback_notification_free(n);
 }
 
-void test_bad_json(void)
+static audd_stream_callback_match_t *parse_match(const char *body)
 {
     audd_stream_callback_match_t *m = NULL;
     audd_stream_callback_notification_t *n = NULL;
     char *err = NULL;
-    audd_error_t e = audd_parse_callback("not json", 8, &m, &n, &err);
-    TEST_ASSERT_NOT_EQUAL(AUDD_OK, e);
+    parse(body, &m, &n, &err);
+    TEST_ASSERT_NOT_NULL_MESSAGE(m, body);
+    TEST_ASSERT_NULL_MESSAGE(n, body);
+    return m;
+}
+
+/* A field of the wrong type is empty and costs nothing else; an entry of
+ * `results` that isn't an object is no song. */
+void test_match_with_wrong_types(void)
+{
+    audd_stream_callback_match_t *m = parse_match(
+        "{\"result\":{\"radio_id\":[7],\"timestamp\":{\"a\":1},\"play_length\":[1],"
+        "\"results\":[1,null,\"x\",{\"title\":7,\"score\":\"85\"},[],{\"title\":\"B\"}]}}");
+    TEST_ASSERT_EQUAL_INT64(0, audd_stream_callback_match_get_radio_id(m));
+    TEST_ASSERT_NULL(audd_stream_callback_match_get_timestamp(m));
+    TEST_ASSERT_EQUAL_INT(0, audd_stream_callback_match_get_play_length(m));
+    const audd_stream_callback_song_t *song = audd_stream_callback_match_get_song(m);
+    TEST_ASSERT_EQUAL_STRING("7", audd_stream_callback_song_get_title(song));
+    TEST_ASSERT_EQUAL_INT(85, audd_stream_callback_song_get_score(song));
+    TEST_ASSERT_EQUAL_INT(1, (int)audd_stream_callback_match_alternatives_count(m));
+    TEST_ASSERT_EQUAL_STRING("B", audd_stream_callback_song_get_title(
+        audd_stream_callback_match_get_alternative(m, 0)));
+    audd_stream_callback_match_free(m);
+}
+
+void test_notification_with_wrong_types(void)
+{
+    audd_stream_callback_match_t *m = NULL;
+    audd_stream_callback_notification_t *n = NULL;
+    char *err = NULL;
+    parse("{\"notification\":{\"radio_id\":[3],\"notification_code\":{\"a\":1},"
+          "\"notification_message\":\"can't connect\"},\"time\":{\"a\":1}}", &m, &n, &err);
     TEST_ASSERT_NULL(m);
-    TEST_ASSERT_NULL(n);
+    TEST_ASSERT_NOT_NULL(n);
+    TEST_ASSERT_EQUAL_INT(0, audd_stream_callback_notification_get_radio_id(n));
+    TEST_ASSERT_EQUAL_INT(0, audd_stream_callback_notification_get_code(n));
+    TEST_ASSERT_EQUAL_INT(0, audd_stream_callback_notification_get_time(n));
+    TEST_ASSERT_EQUAL_STRING("can't connect", audd_stream_callback_notification_get_message(n));
+    audd_stream_callback_notification_free(n);
+}
+
+void test_notification_of_the_wrong_kind_never_hides_a_result(void)
+{
+    static const char *const bodies[] = {
+        "{\"notification\":null,\"result\":{\"results\":[{\"title\":\"T\"}]}}",
+        "{\"notification\":\"x\",\"result\":{\"results\":[{\"title\":\"T\"}]}}",
+        "{\"notification\":[1],\"result\":{\"results\":[{\"title\":\"T\"}]}}",
+    };
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); ++i) {
+        audd_stream_callback_match_t *m = parse_match(bodies[i]);
+        TEST_ASSERT_EQUAL_STRING("T", audd_stream_callback_song_get_title(
+            audd_stream_callback_match_get_song(m)));
+        audd_stream_callback_match_free(m);
+    }
+}
+
+static void assert_not_a_callback(const char *body, size_t size)
+{
+    audd_stream_callback_match_t *m = NULL;
+    audd_stream_callback_notification_t *n = NULL;
+    char *err = NULL;
+    TEST_ASSERT_EQUAL_MESSAGE(AUDD_ERR_SERIALIZATION,
+        audd_parse_callback(body, size, &m, &n, &err), body);
+    TEST_ASSERT_NULL_MESSAGE(m, body);
+    TEST_ASSERT_NULL_MESSAGE(n, body);
+    TEST_ASSERT_NOT_NULL_MESSAGE(err, body);
     audd_string_free(err);
+}
+
+void test_not_a_callback(void)
+{
+    static const char *const bodies[] = {
+        "", "not json", "hello", "null", "7", "\"x\"", "[]", "{}", "a=1",
+        "{\"notification\":null}", "{\"notification\":[]}", "{\"notification\":\"x\"}",
+        "{\"result\":null}", "{\"result\":[]}", "{\"result\":\"x\"}", "{\"result\":{}}",
+        "{\"result\":{\"results\":[]}}", "{\"result\":{\"results\":\"x\"}}",
+        "{\"result\":{\"results\":[1,null,\"x\",[]]}}",
+    };
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); ++i) {
+        assert_not_a_callback(bodies[i], strlen(bodies[i]));
+    }
+    static char nested[100001];
+    memset(nested, '[', sizeof(nested) - 1);
+    assert_not_a_callback(nested, sizeof(nested) - 1);
 }
 
 void test_neither_result_nor_notification(void)
@@ -105,7 +184,10 @@ int main(void)
     RUN_TEST(test_parse_match);
     RUN_TEST(test_parse_match_with_alternatives);
     RUN_TEST(test_parse_notification);
-    RUN_TEST(test_bad_json);
+    RUN_TEST(test_match_with_wrong_types);
+    RUN_TEST(test_notification_with_wrong_types);
+    RUN_TEST(test_notification_of_the_wrong_kind_never_hides_a_result);
+    RUN_TEST(test_not_a_callback);
     RUN_TEST(test_neither_result_nor_notification);
     return UNITY_END();
 }

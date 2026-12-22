@@ -2,17 +2,20 @@
  *
  * The SDK is transport-agnostic: feed the raw POST body bytes into
  * audd_parse_callback() from any HTTP framework you embed (libmicrohttpd,
- * mongoose, civetweb, etc). This example reads bytes from stdin so you
- * can pipe a captured webhook payload in:
+ * mongoose, civetweb, etc), and answer 200 OK to every POST on the callback
+ * path: a callback that gets another status is queued and sent again. This
+ * example reads the bytes from stdin so you can pipe a captured body in:
  *
- *   curl -d @captured.json ./streams_callback_handler  # demo loop
- *   cat captured.json | ./streams_callback_handler
+ *   ./streams_callback_handler < captured.json
  */
 #include <audd.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* A getter returns NULL when the field is absent. */
+#define OR_NONE(x) ((x) ? (x) : "(none)")
 
 static int read_stdin(char **out, size_t *out_len)
 {
@@ -58,22 +61,22 @@ int main(void)
         const audd_stream_callback_song_t *song = audd_stream_callback_match_get_song(m);
         printf("matched on radio_id=%lld: %s — %s\n",
                (long long)audd_stream_callback_match_get_radio_id(m),
-               audd_stream_callback_song_get_artist(song),
-               audd_stream_callback_song_get_title(song));
+               OR_NONE(audd_stream_callback_song_get_artist(song)),
+               OR_NONE(audd_stream_callback_song_get_title(song)));
         size_t alts = audd_stream_callback_match_alternatives_count(m);
         for (size_t i = 0; i < alts; ++i) {
             const audd_stream_callback_song_t *a =
                 audd_stream_callback_match_get_alternative(m, i);
-            printf("  alt: %s — %s\n",
-                   audd_stream_callback_song_get_artist(a),
-                   audd_stream_callback_song_get_title(a));
+            printf("  another candidate for the same play: %s — %s\n",
+                   OR_NONE(audd_stream_callback_song_get_artist(a)),
+                   OR_NONE(audd_stream_callback_song_get_title(a)));
         }
         audd_stream_callback_match_free(m);
     } else if (n != NULL) {
         printf("notification: radio_id=%d code=%d msg=%s\n",
                audd_stream_callback_notification_get_radio_id(n),
                audd_stream_callback_notification_get_code(n),
-               audd_stream_callback_notification_get_message(n));
+               OR_NONE(audd_stream_callback_notification_get_message(n)));
         audd_stream_callback_notification_free(n);
     }
     audd_string_free(err);

@@ -130,8 +130,11 @@ static void match_from_json(audd_enterprise_match_t *m, const cJSON *o, double b
      * end_offset are milliseconds within the fragment. Combine them when the
      * chunk offset is known; otherwise leave the seconds fields at -1.0. */
     if (base >= 0.0) {
-        m->start_seconds = base + m->start_offset / 1000.0;
-        m->end_seconds = base + m->end_offset / 1000.0;
+        /* Whole milliseconds, divided once: 24 + 9.02 is 33.019999999999996,
+         * 33020 / 1000 is 33.02. */
+        double base_ms = (double)(long long)(base * 1000.0 + 0.5);
+        m->start_seconds = (base_ms + m->start_offset) / 1000.0;
+        m->end_seconds = (base_ms + m->end_offset) / 1000.0;
     }
 }
 

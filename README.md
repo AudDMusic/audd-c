@@ -27,7 +27,7 @@ Drop the SDK into your CMake project via `FetchContent`:
 include(FetchContent)
 FetchContent_Declare(audd
     GIT_REPOSITORY https://github.com/AudDMusic/audd-c.git
-    GIT_TAG        v1.5.20
+    GIT_TAG        v1.6.0
 )
 FetchContent_MakeAvailable(audd)
 
@@ -43,7 +43,7 @@ cmake --build audd-c/build -j
 sudo cmake --install audd-c/build
 ```
 
-Get your API token at [dashboard.audd.io](https://dashboard.audd.io).
+Get your API token at [dashboard.audd.io](https://dashboard.audd.io). The first 300 requests are free.
 
 Identify a song hosted at a URL:
 
@@ -98,7 +98,7 @@ milliseconds behind them.
 
 ```c
 audd_enterprise_options_t opts = audd_enterprise_options_default();
-opts.limit = 1;
+opts.limit = 1; /* recognize at most one 12-second chunk while you try it out */
 
 audd_enterprise_result_t *r = NULL;
 audd_recognize_enterprise(client, "/long/file.mp3", &opts, &r);
@@ -292,11 +292,18 @@ Retries are cost-aware:
 
 - Read endpoints retry on 408/429/5xx and any net error.
 - Recognition endpoints retry only on 5xx and pre-upload connection
-  failures (DNS, TCP dial). Post-upload errors are not retried — the
-  server may have already done the metered work.
+  failures (DNS, TCP dial). Each retry sends the audio again: with
+  `opts.max_attempts = 1`, every call is sent once. After a timeout, or when
+  the connection breaks after the upload, a recognition isn't sent again,
+  because the server may already have the audio.
 - Mutating endpoints retry only on pre-upload connection failures.
 - Custom-catalog uploads are never retried automatically (see
   [Custom catalog](#custom-catalog-advanced)).
+
+A request that uses a deprecated parameter is answered as before, and the SDK
+writes the API's message about it to stderr. To receive the message instead,
+call `audd_client_set_on_deprecation(client, fn, user_data)` before the first
+request.
 
 ### Plugging in a custom allocator
 
@@ -352,28 +359,39 @@ Inside your callback receiver — whatever HTTP framework you've embedded
 body bytes and parse them with `audd_parse_callback`:
 
 ```c
-audd_stream_callback_match_t *match = NULL;
-audd_stream_callback_notification_t *notif = NULL;
-char *err = NULL;
-audd_error_t e = audd_parse_callback(body, body_len, &match, &notif, &err);
-if (e != AUDD_OK) {
-    /* Respond 400 with err to the framework. */
-    audd_string_free(err);
-    return;
-}
-if (match != NULL) {
-    const audd_stream_callback_song_t *s = audd_stream_callback_match_get_song(match);
-    printf("matched: %s — %s\n",
-           audd_stream_callback_song_get_artist(s),
-           audd_stream_callback_song_get_title(s));
+#define OR_NONE(x) ((x) ? (x) : "(none)")
+
+/* Call this with the body of each POST, then answer 200 OK. */
+static void on_callback(const void *body, size_t body_len)
+{
+    audd_stream_callback_match_t *match = NULL;
+    audd_stream_callback_notification_t *notif = NULL;
+    char *err = NULL;
+    audd_parse_callback(body, body_len, &match, &notif, &err);
+    if (match != NULL) {
+        const audd_stream_callback_song_t *s = audd_stream_callback_match_get_song(match);
+        printf("%s — %s\n", OR_NONE(audd_stream_callback_song_get_artist(s)),
+               OR_NONE(audd_stream_callback_song_get_title(s)));
+    } else if (notif != NULL) {
+        printf("notification: %s\n",
+               OR_NONE(audd_stream_callback_notification_get_message(notif)));
+    } else {
+        printf("%s\n", OR_NONE(err)); /* not a callback */
+    }
     audd_stream_callback_match_free(match);
-}
-if (notif != NULL) {
-    printf("notification: %s\n",
-           audd_stream_callback_notification_get_message(notif));
     audd_stream_callback_notification_free(notif);
+    audd_string_free(err);
 }
 ```
+
+Answer `200 OK` to every POST on the callback path, and log a body you can't
+read: a callback that gets another status is
+[put in a queue and sent again](https://docs.audd.io/streams#using-callbacks).
+
+A match is one play of a song. `audd_stream_callback_match_get_song` is the
+top match; the alternatives (`audd_stream_callback_match_get_alternative`) can
+have other candidates for the same play, sometimes with a different artist or
+title.
 
 See [`examples/streams_callback_handler.c`](examples/streams_callback_handler.c)
 and [`examples/streams_setup.c`](examples/streams_setup.c) for runnable code.

@@ -151,6 +151,15 @@ void audd_client_free(audd_client_t *client)
     audd_free(client);
 }
 
+void audd_client_set_on_deprecation(audd_client_t *client,
+                                    audd_on_deprecation_fn on_deprecation,
+                                    void *user_data)
+{
+    if (client == NULL) return;
+    client->on_deprecation = on_deprecation;
+    client->on_deprecation_user_data = user_data;
+}
+
 audd_error_t audd_client_set_api_token(audd_client_t *client, const char *new_token)
 {
     if (client == NULL || new_token == NULL || new_token[0] == '\0') {

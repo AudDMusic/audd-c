@@ -1,5 +1,5 @@
 /* recognize_enterprise.c — identify songs in a long file via the
- * enterprise endpoint. Returns one match per recognized chunk.
+ * enterprise endpoint, with where each one plays in the file.
  *
  * Run:
  *   ./recognize_enterprise <file>
@@ -17,7 +17,7 @@ int main(int argc, char **argv)
     if (client == NULL) return 1;
 
     audd_enterprise_options_t opts = audd_enterprise_options_default();
-    opts.limit = 1; /* one match per chunk; safe default while developing */
+    opts.limit = 1; /* recognize at most one 12-second chunk while you try it out */
 
     audd_enterprise_result_t *r = NULL;
     audd_error_t e = audd_recognize_enterprise(client, argv[1], &opts, &r);
@@ -30,12 +30,12 @@ int main(int argc, char **argv)
     printf("%zu match(es):\n", n);
     for (size_t i = 0; i < n; ++i) {
         const audd_enterprise_match_t *m = audd_enterprise_result_at(r, i);
-        printf("  [%d] %s — %s  (start=%d end=%d)\n",
+        printf("  [%d] %s — %s  (%.1fs-%.1fs)\n",
                audd_enterprise_match_get_score(m),
                audd_enterprise_match_get_artist(m),
                audd_enterprise_match_get_title(m),
-               audd_enterprise_match_get_start_offset(m),
-               audd_enterprise_match_get_end_offset(m));
+               audd_enterprise_match_get_start_seconds(m),
+               audd_enterprise_match_get_end_seconds(m));
         const char *isrc = audd_enterprise_match_get_isrc(m);
         if (isrc && *isrc) printf("       ISRC: %s\n", isrc);
     }

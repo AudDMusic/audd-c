@@ -23,6 +23,7 @@ set(AUDD_TEST_FILES
     test_concurrency.c
     test_longpoll_events.c
     test_longpoll_http.c
+    test_recognize_http.c
     test_client_close.c
 )
 

@@ -114,7 +114,7 @@ typedef enum {
     AUDD_PROVIDER_SPOTIFY     = 0,
     AUDD_PROVIDER_APPLE_MUSIC = 1,
     AUDD_PROVIDER_DEEZER      = 2,
-    AUDD_PROVIDER_NAPSTER     = 3,
+    AUDD_PROVIDER_NAPSTER     = 3, /* Deprecated: Napster has shut down; there are no links to it. */
     AUDD_PROVIDER_YOUTUBE     = 4
 } audd_provider_t;
 
@@ -231,6 +231,19 @@ AUDD_API void audd_client_free(audd_client_t *client);
  *  with whichever token was current when they started. */
 AUDD_API audd_error_t audd_client_set_api_token(audd_client_t *client,
                                                 const char *new_token);
+
+/** Receives the API's message about a deprecated parameter; `message` is
+ *  valid only during the call. */
+typedef void (*audd_on_deprecation_fn)(const char *message, void *user_data);
+
+/** Hand the API's message about a deprecated parameter in a request (code 51)
+ *  to `on_deprecation`; the request itself is answered as before. Without a
+ *  function (NULL, the default), the SDK writes the message to stderr. It is
+ *  called on the thread that made the request. Set it before the client is
+ *  used. */
+AUDD_API void audd_client_set_on_deprecation(audd_client_t *client,
+                                             audd_on_deprecation_fn on_deprecation,
+                                             void *user_data);
 
 /** Borrowed pointer to the in-effect API token. NULL when none set. The
  *  returned pointer is valid only until the next audd_client_set_api_token
@@ -373,6 +386,7 @@ typedef struct audd_musicbrainz_entry audd_musicbrainz_entry_t;
 AUDD_API const audd_apple_music_t *audd_recognition_apple_music(const audd_recognition_t *r);
 AUDD_API const audd_spotify_t     *audd_recognition_spotify(const audd_recognition_t *r);
 AUDD_API const audd_deezer_t      *audd_recognition_deezer(const audd_recognition_t *r);
+/* Deprecated: Napster has shut down, and the API no longer returns its data. */
 AUDD_API const audd_napster_t     *audd_recognition_napster(const audd_recognition_t *r);
 AUDD_API size_t                    audd_recognition_musicbrainz_count(const audd_recognition_t *r);
 AUDD_API const audd_musicbrainz_entry_t *audd_recognition_musicbrainz_at(const audd_recognition_t *r, size_t i);
@@ -406,7 +420,7 @@ AUDD_API int         audd_deezer_get_duration(const audd_deezer_t *m);
 AUDD_API const char *audd_deezer_get_link(const audd_deezer_t *m);
 AUDD_API const char *audd_deezer_extra(const audd_deezer_t *m, const char *key);
 
-/* Napster block getters. */
+/* Napster block getters. Deprecated, like audd_recognition_napster. */
 AUDD_API const char *audd_napster_get_id(const audd_napster_t *m);
 AUDD_API const char *audd_napster_get_name(const audd_napster_t *m);
 AUDD_API const char *audd_napster_get_isrc(const audd_napster_t *m);
@@ -586,9 +600,14 @@ AUDD_API const char *audd_stream_get_longpoll_category(const audd_stream_t *s);
 /**
  * Parse a callback POST body into either a typed match or a typed
  * notification. On success, exactly one of out_match / out_notification
- * is set non-NULL; the other stays NULL.
+ * is set non-NULL; the other stays NULL. For a body that is neither, returns
+ * AUDD_ERR_SERIALIZATION and says why in out_error_message.
  *
- * Caller frees the non-NULL output with the matching _free function.
+ * Caller frees the non-NULL output with the matching _free function, and the
+ * message with audd_string_free. All three accept NULL.
+ *
+ * A match is one play of a song: audd_stream_callback_match_get_song is the
+ * top match, and the alternatives are other candidates for the same play.
  */
 AUDD_API audd_error_t audd_parse_callback(const void *body,
                                           size_t size,

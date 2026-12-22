@@ -320,17 +320,32 @@ char *audd_json_print_field(const cJSON *obj, const char *key)
 static const int kHttpClientErrorFloor = 400;
 static const int kDeprecatedParamsCode = 51;
 
+/* If `block`, the "error" or "warning" of a response, has the code for a
+ * deprecated parameter, hand its message to the client's on_deprecation
+ * function, or to stderr without one, and return 1. */
+static int report_deprecation(const audd_client_t *client, const cJSON *block)
+{
+    if (!cJSON_IsObject(block)
+        || audd_json_get_int(block, "error_code", 0) != kDeprecatedParamsCode) {
+        return 0;
+    }
+    const char *message = audd_json_get_string(block, "error_message");
+    if (message == NULL) message = "";
+    if (client != NULL && client->on_deprecation != NULL) {
+        client->on_deprecation(message, client->on_deprecation_user_data);
+    } else {
+        fprintf(stderr, "audd: deprecation: %s\n", message);
+    }
+    return 1;
+}
+
 /* "Strip" the deprecation pass-through. If the server returned status:error
  * with code 51 plus a usable result, we pretend it was a success. */
-static void maybe_warn_and_strip(audd_client_t *client, cJSON *body)
+static void maybe_warn_and_strip(const audd_client_t *client, cJSON *body)
 {
-    cJSON *err = cJSON_GetObjectItemCaseSensitive(body, "error");
-    if (!cJSON_IsObject(err)) return;
-    if (audd_response_error_code(body) != kDeprecatedParamsCode) {
-        return;
-    }
     cJSON *result = cJSON_GetObjectItemCaseSensitive(body, "result");
     if (result == NULL || cJSON_IsNull(result)) return;
+    if (!report_deprecation(client, cJSON_GetObjectItemCaseSensitive(body, "error"))) return;
 
     /* swallow the error block */
     cJSON_DeleteItemFromObjectCaseSensitive(body, "error");
@@ -339,7 +354,6 @@ static void maybe_warn_and_strip(audd_client_t *client, cJSON *body)
         cJSON_DeleteItemFromObjectCaseSensitive(body, "status");
     }
     cJSON_AddStringToObject(body, "status", "success");
-    (void)client; /* deprecation hook not yet wired through audd-c */
 }
 
 audd_error_t audd_decode_or_raise(audd_client_t *client,
@@ -367,6 +381,7 @@ audd_error_t audd_decode_or_raise(audd_client_t *client,
     const char *status_str = (cJSON_IsString(status) && status->valuestring) ? status->valuestring : "";
 
     if (strcmp(status_str, "success") == 0) {
+        report_deprecation(client, cJSON_GetObjectItemCaseSensitive(body, "warning"));
         return AUDD_OK;
     }
     if (strcmp(status_str, "error") == 0) {

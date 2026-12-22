@@ -778,11 +778,14 @@ static int recognize_attempt(audd_client_t *client,
     long timeout = ctx->is_enterprise
         ? client->options.enterprise_timeout_seconds
         : client->options.standard_timeout_seconds;
-    const char *endpoint = ctx->is_enterprise
-        ? "https://enterprise.audd.io/"
-        : "https://api.audd.io/";
+    char *endpoint = ctx->is_enterprise
+        ? audd_strdup("https://enterprise.audd.io/")
+        : audd_aprintf("%s/", audd_client_api_base(client));
 
-    int rc = audd_http_post(client, endpoint, &form, timeout, resp, body_was_uploaded);
+    int rc = endpoint != NULL
+        ? audd_http_post(client, endpoint, &form, timeout, resp, body_was_uploaded)
+        : -1;
+    audd_free(endpoint);
     audd_free((void *)fields);
     return rc;
 }
@@ -913,8 +916,8 @@ static audd_error_t do_recognize_common(audd_client_t *client,
             return AUDD_ERR_OUT_OF_MEMORY;
         }
     } else {
-        if (result == NULL || cJSON_IsNull(result)) {
-            *out_recognition = NULL;
+        if (!cJSON_IsObject(result)) {
+            *out_recognition = NULL; /* no match */
         } else {
             *out_recognition = audd_recognition_from_json(result);
             if (*out_recognition == NULL) {

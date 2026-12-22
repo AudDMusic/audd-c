@@ -2,6 +2,6 @@
 #ifndef AUDD_VERSION_H
 #define AUDD_VERSION_H
 
-#define AUDD_VERSION "1.5.20"
+#define AUDD_VERSION "1.6.0"
 
 #endif /* AUDD_VERSION_H */

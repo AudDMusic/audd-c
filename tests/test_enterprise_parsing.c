@@ -128,6 +128,19 @@ void test_chunk_offset_to_seconds(void)
     audd_enterprise_result_free(r);
 }
 
+/* 24 + 9.02 is 33.019999999999996 in floating point. */
+void test_positions_are_exact_to_the_millisecond(void)
+{
+    cJSON *obj = cJSON_Parse("[{\"offset\":\"00:24\",\"songs\":[{"
+        "\"title\":\"T\",\"start_offset\":9020,\"end_offset\":9980}]}]");
+    audd_enterprise_result_t *r = audd_enterprise_from_json(obj);
+    cJSON_Delete(obj);
+    const audd_enterprise_match_t *m = audd_enterprise_result_at(r, 0);
+    TEST_ASSERT_TRUE(audd_enterprise_match_get_start_seconds(m) == 33.02);
+    TEST_ASSERT_TRUE(audd_enterprise_match_get_end_seconds(m) == 33.98);
+    audd_enterprise_result_free(r);
+}
+
 void test_custom_catalog_match_audio_id(void)
 {
     /* Full enterprise response for a custom-catalog match (fixture
@@ -195,6 +208,7 @@ int main(void)
     RUN_TEST(test_thumbnail_url);
     RUN_TEST(test_song_without_score_parses);
     RUN_TEST(test_chunk_offset_to_seconds);
+    RUN_TEST(test_positions_are_exact_to_the_millisecond);
     RUN_TEST(test_custom_catalog_match_audio_id);
     RUN_TEST(test_public_match_has_no_audio_id);
     RUN_TEST(test_empty_result);

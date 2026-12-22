@@ -43,6 +43,17 @@ struct audd_stream_callback_notification {
 
 static char *sdup(const char *s) { return s ? audd_strdup(s) : NULL; }
 
+/* The number of objects in a match's `results`; anything else is no song. */
+static size_t count_songs(const cJSON *results)
+{
+    size_t n = 0;
+    if (!cJSON_IsArray(results)) return 0;
+    for (const cJSON *it = results->child; it != NULL; it = it->next) {
+        if (cJSON_IsObject(it)) ++n;
+    }
+    return n;
+}
+
 static void parse_song(audd_stream_callback_song_t *out, const cJSON *o)
 {
     memset(out, 0, sizeof(*out));
@@ -141,7 +152,8 @@ audd_error_t audd_parse_callback(const void *body, size_t size,
     cJSON *result = cJSON_GetObjectItemCaseSensitive(root, "result");
     if (cJSON_IsObject(result)) {
         cJSON *results = cJSON_GetObjectItemCaseSensitive(result, "results");
-        if (!cJSON_IsArray(results) || cJSON_GetArraySize(results) == 0) {
+        size_t count = count_songs(results);
+        if (count == 0) {
             if (out_error_message) *out_error_message = audd_strdup("audd: callback result.results is empty");
             cJSON_Delete(root);
             return AUDD_ERR_SERIALIZATION;
@@ -154,21 +166,22 @@ audd_error_t audd_parse_callback(const void *body, size_t size,
         m->timestamp = sdup(audd_json_get_string(result, "timestamp"));
         m->play_length = audd_json_get_int(result, "play_length", 0);
 
-        int n = cJSON_GetArraySize(results);
-        parse_song(&m->song, cJSON_GetArrayItem(results, 0));
-        if (n > 1) {
+        if (count > 1) {
             m->alternatives = (audd_stream_callback_song_t *)audd_malloc(
-                (size_t)(n - 1) * sizeof(*m->alternatives));
+                (count - 1) * sizeof(*m->alternatives));
             if (m->alternatives == NULL) {
                 audd_stream_callback_match_free(m);
                 cJSON_Delete(root);
                 return AUDD_ERR_OUT_OF_MEMORY;
             }
-            memset(m->alternatives, 0, (size_t)(n - 1) * sizeof(*m->alternatives));
-            m->alt_count = (size_t)(n - 1);
-            for (int i = 1; i < n; ++i) {
-                parse_song(&m->alternatives[i-1], cJSON_GetArrayItem(results, i));
-            }
+            memset(m->alternatives, 0, (count - 1) * sizeof(*m->alternatives));
+            m->alt_count = count - 1;
+        }
+        size_t i = 0;
+        for (const cJSON *it = results->child; it != NULL; it = it->next) {
+            if (!cJSON_IsObject(it)) continue;
+            parse_song(i == 0 ? &m->song : &m->alternatives[i - 1], it);
+            ++i;
         }
         m->raw_response = audd_strndup((const char *)body, size);
         *out_match = m;
