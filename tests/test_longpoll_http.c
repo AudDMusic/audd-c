@@ -109,7 +109,7 @@ static void *run_main(void *arg)
 {
     runner_t *r = (runner_t *)arg;
     r->result = audd_longpoll_run_with_handle(r->handle, r->client, kCategory, &r->opts, &r->cb);
-    __atomic_store_n(&r->done, 1, __ATOMIC_SEQ_CST);
+    AUDD_FLAG_SET(&r->done);
     return NULL;
 }
 
@@ -146,10 +146,10 @@ static void start_run(runner_t *r, long backoff_start_ms, long backoff_max_ms)
 static int wait_done(runner_t *r, long timeout_ms)
 {
     long deadline = test_now_ms() + timeout_ms;
-    while (!__atomic_load_n(&r->done, __ATOMIC_SEQ_CST) && test_now_ms() < deadline) {
+    while (!AUDD_FLAG_GET(&r->done) && test_now_ms() < deadline) {
         test_sleep_ms(5);
     }
-    return __atomic_load_n(&r->done, __ATOMIC_SEQ_CST);
+    return AUDD_FLAG_GET(&r->done);
 }
 
 /* Close the handle and wait for the run to return; returns how long that
@@ -592,7 +592,7 @@ static void *run_owned_main(void *arg)
 {
     run_owned_t *o = (run_owned_t *)arg;
     o->result = audd_longpoll_run(o->client, kCategory, &o->opts, &o->cb, &o->handle);
-    __atomic_store_n(&o->done, 1, __ATOMIC_SEQ_CST);
+    AUDD_FLAG_SET(&o->done);
     return NULL;
 }
 
@@ -611,14 +611,14 @@ void test_run_owned_handle_polls_and_closes(void)
     TEST_ASSERT_EQUAL_INT(0, pthread_create(&th, NULL, run_owned_main, &o));
     /* The second request is held open, so the run is still going. */
     TEST_ASSERT_EQUAL_INT(2, mock_wait_requests(&g_srv, 2, 5000));
-    audd_longpoll_t *h = __atomic_load_n(&o.handle, __ATOMIC_SEQ_CST);
+    audd_longpoll_t *h = (audd_longpoll_t *)TEST_LOAD_POINTER(&o.handle);
     TEST_ASSERT_NOT_NULL(h);
     audd_longpoll_close(h);
     long deadline = test_now_ms() + 5000;
-    while (!__atomic_load_n(&o.done, __ATOMIC_SEQ_CST) && test_now_ms() < deadline) {
+    while (!AUDD_FLAG_GET(&o.done) && test_now_ms() < deadline) {
         test_sleep_ms(5);
     }
-    if (!__atomic_load_n(&o.done, __ATOMIC_SEQ_CST)) abort();
+    if (!AUDD_FLAG_GET(&o.done)) abort();
     pthread_join(th, NULL);
     TEST_ASSERT_EQUAL_INT(AUDD_OK, o.result);
     TEST_ASSERT_NULL(o.handle);

@@ -34,6 +34,8 @@ FetchContent_MakeAvailable(audd)
 target_link_libraries(your_app PRIVATE audd)
 ```
 
+On Windows, version 1.5.20 doesn't build. Until the next version is out, write `GIT_TAG main`, run `vcpkg install curl`, and pass vcpkg's toolchain file to CMake: `-DCMAKE_TOOLCHAIN_FILE=C:/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake`.
+
 Or build & install system-wide:
 
 ```sh
@@ -115,7 +117,9 @@ for (size_t i = 0; i < audd_enterprise_result_count(r); ++i) {
 audd_enterprise_result_free(r);
 ```
 
-Requires a C99 compiler on a POSIX system (Linux, macOS).
+Version 1.5.20 requires a C99 compiler on a POSIX system (Linux, macOS).
+
+All texts are UTF-8, also the paths of files. On Windows, call `SetConsoleOutputCP(CP_UTF8)` before you print them to the console.
 
 ## Authentication
 

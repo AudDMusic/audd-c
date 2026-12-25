@@ -77,6 +77,9 @@ TEST_FN int pthread_mutex_unlock(pthread_mutex_t *m) { ReleaseSRWLockExclusive(m
 TEST_FN int setenv(const char *name, const char *value, int overwrite) { (void)overwrite; return _putenv_s(name, value); }
 TEST_FN int unsetenv(const char *name) { return _putenv_s(name, ""); }
 
+/* A pointer that another thread writes. */
+#define TEST_LOAD_POINTER(p) InterlockedCompareExchangePointer((PVOID volatile *)(p), NULL, NULL)
+
 TEST_FN long test_now_ms(void) { return (long)GetTickCount64(); }
 TEST_FN void test_sleep_ms(long ms) { Sleep((DWORD)ms); }
 
@@ -112,6 +115,9 @@ TEST_FN void test_remove(const char *name)
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+/* A pointer that another thread writes. */
+#define TEST_LOAD_POINTER(p) __atomic_load_n((p), __ATOMIC_SEQ_CST)
 
 TEST_FN long test_now_ms(void)
 {

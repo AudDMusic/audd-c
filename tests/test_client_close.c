@@ -87,7 +87,7 @@ static void *list_streams_main(void *arg)
     audd_stream_list_t *list = NULL;
     call->result = audd_streams_list(call->client, &list);
     audd_stream_list_free(list);
-    __atomic_store_n(&call->done, 1, __ATOMIC_SEQ_CST);
+    AUDD_FLAG_SET(&call->done);
     return NULL;
 }
 
@@ -96,10 +96,10 @@ static long close_and_wait(call_t *call, pthread_t th)
     long t0 = test_now_ms();
     audd_client_close(call->client);
     long deadline = t0 + 5000;
-    while (!__atomic_load_n(&call->done, __ATOMIC_SEQ_CST) && test_now_ms() < deadline) {
+    while (!AUDD_FLAG_GET(&call->done) && test_now_ms() < deadline) {
         test_sleep_ms(5);
     }
-    if (!__atomic_load_n(&call->done, __ATOMIC_SEQ_CST)) {
+    if (!AUDD_FLAG_GET(&call->done)) {
         fprintf(stderr, "call did not stop within 5 s of audd_client_close\n");
         abort();
     }
