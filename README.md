@@ -300,11 +300,6 @@ Retries are cost-aware:
 - Custom-catalog uploads are never retried automatically (see
   [Custom catalog](#custom-catalog-advanced)).
 
-A request that uses a deprecated parameter is answered as before, and the SDK
-writes the API's message about it to stderr. To receive the message instead,
-call `audd_client_set_on_deprecation(client, fn, user_data)` before the first
-request.
-
 ### Plugging in a custom allocator
 
 Embedded targets, profilers, or sandboxes can replace the SDK's allocator
