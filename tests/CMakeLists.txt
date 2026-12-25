@@ -25,6 +25,7 @@ set(AUDD_TEST_FILES
     test_longpoll_http.c
     test_recognize_http.c
     test_client_close.c
+    test_files.c
 )
 
 foreach(t ${AUDD_TEST_FILES})
@@ -38,6 +39,13 @@ foreach(t ${AUDD_TEST_FILES})
     )
     if(CURL_INCLUDE_DIRS)
         target_include_directories(${name} PRIVATE ${CURL_INCLUDE_DIRS})
+    endif()
+    if(WIN32)
+        target_link_libraries(${name} PRIVATE ws2_32)
+        target_compile_definitions(${name} PRIVATE CJSON_HIDE_SYMBOLS _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
+    endif()
+    if(MSVC)
+        target_compile_options(${name} PRIVATE /utf-8)
     endif()
     target_compile_features(${name} PRIVATE c_std_99)
     target_compile_definitions(${name} PRIVATE

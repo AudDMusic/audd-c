@@ -7,7 +7,6 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 
 #define WARNING_51 "\"warning\":{\"error_code\":51,\"error_message\":\"use another one\"}"
 

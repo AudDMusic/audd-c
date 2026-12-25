@@ -12,6 +12,10 @@ set(AUDD_EXAMPLES
     stream_to_csv
 )
 
+if(MSVC)
+    list(REMOVE_ITEM AUDD_EXAMPLES scan_and_rename) # it needs dirent.h
+endif()
+
 foreach(ex ${AUDD_EXAMPLES})
     add_executable(${ex} ${ex}.c)
     target_link_libraries(${ex} PRIVATE audd)

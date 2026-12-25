@@ -7,8 +7,8 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <pthread.h>
 
+#include "audd_platform.h"
 #include "../vendor/cJSON/cJSON.h"
 
 #ifdef __cplusplus
@@ -44,6 +44,9 @@ char *audd_aprintf(const char *fmt, ...);
 #if defined(__GNUC__) || defined(__clang__)
 #  define AUDD_FLAG_SET(p) __atomic_store_n((p), 1, __ATOMIC_SEQ_CST)
 #  define AUDD_FLAG_GET(p) __atomic_load_n((p), __ATOMIC_SEQ_CST)
+#elif defined(_MSC_VER)
+#  define AUDD_FLAG_SET(p) ((void)InterlockedExchange((volatile LONG *)(p), 1))
+#  define AUDD_FLAG_GET(p) ((int)InterlockedCompareExchange((volatile LONG *)(p), 0, 0))
 #else
 #  define AUDD_FLAG_SET(p) (*(p) = 1)
 #  define AUDD_FLAG_GET(p) (*(p))
@@ -203,7 +206,7 @@ struct audd_client {
     /* Guards api_token and the last-error/last-request-id fields so that
      * concurrent requests, token rotation, and getters on one client are
      * data-race free. */
-    pthread_mutex_t lock;
+    audd_mutex_t lock;
 
     /* Set once by audd_client_close / audd_client_free; read with
      * AUDD_FLAG_GET by every request (transfer progress callback, retry

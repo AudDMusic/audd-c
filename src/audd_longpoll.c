@@ -369,7 +369,7 @@ static audd_error_t run_loop(audd_longpoll_t *handle,
     long poll_timeout = audd_longpoll_poll_timeout(
         client->options.standard_timeout_seconds, o.timeout);
 
-    int64_t since = o.since_time > 0 ? (int64_t)o.since_time : 0;
+    int64_t since = o.since_time > 0 ? o.since_time : 0;
     audd_error_t result = AUDD_OK;
     int consecutive_failures = 0;
     long failure_backoff = handle->backoff_start_ms;

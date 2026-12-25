@@ -5,9 +5,9 @@ This repository is the official C SDK for the AudD music recognition API: a C99 
 ## Layout
 
 - `include/audd.h`: the whole public API; `include/audd_version.h`: `AUDD_VERSION`
-- `src/audd_*.c`: the implementation (`audd_client.c`, `audd_recognition.c`, `audd_enterprise.c`, `audd_streams.c`, `audd_longpoll.c`, `audd_custom_catalog.c`, `audd_http.c`, `audd_json.c`, `audd_error.c`, `audd_alloc.c`, ...); `src/audd_internal.h`: internal declarations
+- `src/audd_*.c`: the implementation (`audd_client.c`, `audd_recognition.c`, `audd_enterprise.c`, `audd_streams.c`, `audd_longpoll.c`, `audd_custom_catalog.c`, `audd_http.c`, `audd_json.c`, `audd_error.c`, `audd_alloc.c`, ...); `src/audd_internal.h`: internal declarations; `src/audd_platform.c`: what differs between POSIX systems and Windows (locks, waiting, opening files)
 - `vendor/cJSON/`: the vendored JSON parser
-- `tests/`: Unity tests (`tests/vendor/unity/`), HTTP served by `tests/mock_http_server.h`, data in `tests/fixtures/`
+- `tests/`: Unity tests (`tests/vendor/unity/`), HTTP served by `tests/mock_http_server.h`, data in `tests/fixtures/`; `tests/test_platform.h`: sockets, threads and files for the tests, also on Windows; `tests/consumer/`: a project that uses the SDK as the README describes it
 - `examples/`: example programs (built with `-DAUDD_BUILD_EXAMPLES=ON`)
 - `CMakeLists.txt`: options `AUDD_BUILD_TESTS`, `AUDD_BUILD_EXAMPLES` (both OFF by default), `AUDD_BUILD_SHARED`, `AUDD_BUILD_STATIC`; `audd.pc.in`: the pkg-config template
 
@@ -20,7 +20,7 @@ sudo apt-get update
 sudo apt-get install -y libcurl4-openssl-dev cmake
 ```
 
-Build and test (gcc on Ubuntu; on macOS CI uses `brew install curl cmake` and adds `-DCMAKE_PREFIX_PATH="$(brew --prefix curl)"`):
+Build and test (gcc on Ubuntu; on macOS CI uses `brew install curl cmake` and adds `-DCMAKE_PREFIX_PATH="$(brew --prefix curl)"`; on Windows it uses `vcpkg install curl` and adds `-DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake`):
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAUDD_BUILD_EXAMPLES=ON -DAUDD_BUILD_TESTS=ON
@@ -42,7 +42,8 @@ cmake --build build -j
 
 ## Conventions a change must keep
 
-- Code must build as strict C99 with no compiler extensions and no implicit function declarations, on gcc and clang.
+- Code must build as strict C99 with no compiler extensions and no implicit function declarations, on gcc, clang and Microsoft's compiler. What isn't ISO C belongs into `src/audd_platform.c`.
+- Public headers are plain ASCII: Microsoft's compiler reads them in the system's code page. A `long` has 32 bits on Windows: times in milliseconds are `int64_t`.
 - Parsing never fails on a missing or wrong-typed field: a convertible scalar is coerced, anything else degrades to the caller's default (`NULL` for strings, `-1.0` for unknown offsets). Errors come only from `status: error` responses, undecodable JSON, transport failures and invalid caller input. `tests/test_scalar_coercion.c` covers this; extend it when you add a field.
 - `audd_recognize` returns `AUDD_OK` with a `NULL` result when the request succeeded and no song matched.
 - Every object the API hands out has a matching `audd_*_free`; coerced strings follow the same ownership rules as native ones. Allocate with `audd_malloc` / `audd_realloc` / `audd_free` (`src/audd_alloc.c`), never raw `malloc`, so a caller's `audd_set_allocator` covers every allocation.

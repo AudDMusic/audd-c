@@ -11,8 +11,6 @@
 #include "test_fixtures.h"
 #include "mock_http_server.h"
 
-#include <pthread.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,17 +93,17 @@ static void *list_streams_main(void *arg)
 
 static long close_and_wait(call_t *call, pthread_t th)
 {
-    long t0 = mock_now_ms();
+    long t0 = test_now_ms();
     audd_client_close(call->client);
     long deadline = t0 + 5000;
-    while (!__atomic_load_n(&call->done, __ATOMIC_SEQ_CST) && mock_now_ms() < deadline) {
-        mock_sleep_ms(5);
+    while (!__atomic_load_n(&call->done, __ATOMIC_SEQ_CST) && test_now_ms() < deadline) {
+        test_sleep_ms(5);
     }
     if (!__atomic_load_n(&call->done, __ATOMIC_SEQ_CST)) {
         fprintf(stderr, "call did not stop within 5 s of audd_client_close\n");
         abort();
     }
-    long elapsed = mock_now_ms() - t0;
+    long elapsed = test_now_ms() - t0;
     pthread_join(th, NULL);
     return elapsed;
 }
@@ -117,12 +115,12 @@ void test_close_aborts_a_waiting_request(void)
     pthread_t th;
     TEST_ASSERT_EQUAL_INT(0, pthread_create(&th, NULL, list_streams_main, &call));
     TEST_ASSERT_EQUAL_INT(1, mock_wait_requests(&g_srv, 1, 5000));
-    mock_sleep_ms(100);
+    test_sleep_ms(100);
     long elapsed = close_and_wait(&call, th);
     TEST_ASSERT_TRUE_MESSAGE(elapsed < 3000, "close must abort the request");
     TEST_ASSERT_EQUAL_INT(AUDD_ERR_CLOSED, call.result);
     TEST_ASSERT_EQUAL_STRING("audd: client closed", audd_last_error_message(call.client));
-    mock_sleep_ms(100);
+    test_sleep_ms(100);
     TEST_ASSERT_EQUAL_INT(1, mock_request_count(&g_srv));
     audd_client_free(call.client);
     mock_server_stop(&g_srv);
@@ -136,7 +134,7 @@ void test_close_cuts_a_retry_pause_short(void)
     pthread_t th;
     TEST_ASSERT_EQUAL_INT(0, pthread_create(&th, NULL, list_streams_main, &call));
     TEST_ASSERT_EQUAL_INT(1, mock_wait_requests(&g_srv, 1, 5000));
-    mock_sleep_ms(100);
+    test_sleep_ms(100);
     long elapsed = close_and_wait(&call, th);
     TEST_ASSERT_TRUE_MESSAGE(elapsed < 1000, "close must cut the retry pause short");
     TEST_ASSERT_EQUAL_INT(AUDD_ERR_CLOSED, call.result);
@@ -241,9 +239,7 @@ void test_callback_url_is_returned(void)
 
 int main(void)
 {
-    /* A write to a connection the client already closed must not end the
-     * test binary. */
-    signal(SIGPIPE, SIG_IGN);
+    test_ignore_sigpipe();
     unsetenv("AUDD_API_TOKEN");
     unsetenv("http_proxy");
     unsetenv("HTTP_PROXY");

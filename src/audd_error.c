@@ -2,7 +2,6 @@
 #include "audd_internal.h"
 #include "audd.h"
 
-#include <pthread.h>
 #include <string.h>
 
 audd_error_t audd_sentinel_for_code(int code)
@@ -78,11 +77,11 @@ void audd_client_set_error(audd_client_t *client, const char *message, int api_c
 {
     if (client == NULL) return;
     char *dup = (message != NULL) ? audd_strdup(message) : NULL;
-    pthread_mutex_lock(&client->lock);
+    audd_mutex_lock(&client->lock);
     char *old = client->last_error_message;
     client->last_error_message = dup;
     client->last_error_code = api_code;
-    pthread_mutex_unlock(&client->lock);
+    audd_mutex_unlock(&client->lock);
     audd_free(old);
 }
 
@@ -90,21 +89,21 @@ void audd_client_set_request_id(audd_client_t *client, const char *rid)
 {
     if (client == NULL) return;
     char *dup = (rid != NULL) ? audd_strdup(rid) : NULL;
-    pthread_mutex_lock(&client->lock);
+    audd_mutex_lock(&client->lock);
     char *old = client->last_request_id;
     client->last_request_id = dup;
-    pthread_mutex_unlock(&client->lock);
+    audd_mutex_unlock(&client->lock);
     audd_free(old);
 }
 
 void audd_client_clear_error(audd_client_t *client)
 {
     if (client == NULL) return;
-    pthread_mutex_lock(&client->lock);
+    audd_mutex_lock(&client->lock);
     char *old = client->last_error_message;
     client->last_error_message = NULL;
     client->last_error_code = 0;
-    pthread_mutex_unlock(&client->lock);
+    audd_mutex_unlock(&client->lock);
     audd_free(old);
 }
 
@@ -112,9 +111,9 @@ const char *audd_last_error_message(const audd_client_t *client)
 {
     if (client == NULL) return "";
     audd_client_t *c = (audd_client_t *)client;
-    pthread_mutex_lock(&c->lock);
+    audd_mutex_lock(&c->lock);
     const char *msg = c->last_error_message ? c->last_error_message : "";
-    pthread_mutex_unlock(&c->lock);
+    audd_mutex_unlock(&c->lock);
     return msg;
 }
 
@@ -122,9 +121,9 @@ int audd_last_error_code(const audd_client_t *client)
 {
     if (client == NULL) return 0;
     audd_client_t *c = (audd_client_t *)client;
-    pthread_mutex_lock(&c->lock);
+    audd_mutex_lock(&c->lock);
     int code = c->last_error_code;
-    pthread_mutex_unlock(&c->lock);
+    audd_mutex_unlock(&c->lock);
     return code;
 }
 
@@ -132,8 +131,8 @@ const char *audd_last_request_id(const audd_client_t *client)
 {
     if (client == NULL) return "";
     audd_client_t *c = (audd_client_t *)client;
-    pthread_mutex_lock(&c->lock);
+    audd_mutex_lock(&c->lock);
     const char *rid = c->last_request_id ? c->last_request_id : "";
-    pthread_mutex_unlock(&c->lock);
+    audd_mutex_unlock(&c->lock);
     return rid;
 }

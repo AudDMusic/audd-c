@@ -4,7 +4,6 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
 
 typedef struct {
     int audio_id;
@@ -43,8 +42,7 @@ static int cc_attempt(audd_client_t *client,
     file.name = "file";
     file.content_type = "application/octet-stream";
     if (ctx->file_path) {
-        const char *base = strrchr(ctx->file_path, '/');
-        file.filename = base ? base + 1 : ctx->file_path;
+        file.filename = audd_base_name(ctx->file_path);
         file.path = ctx->file_path;
     } else {
         file.filename = "upload.bin";
@@ -56,12 +54,6 @@ static int cc_attempt(audd_client_t *client,
                         resp, body_was_uploaded);
     audd_free(url);
     return rc;
-}
-
-static int file_exists(const char *path)
-{
-    struct stat st;
-    return path != NULL && stat(path, &st) == 0 && !S_ISDIR(st.st_mode);
 }
 
 /* One attempt only: an upload is never retried automatically, so the caller
@@ -83,12 +75,15 @@ audd_error_t audd_custom_catalog_add(audd_client_t *client, int audio_id, const 
     cc_ctx_t ctx = { audio_id, NULL, NULL, NULL, 0 };
     if (audd_url_is_http(source)) {
         ctx.url = source;
-    } else if (file_exists(source)) {
-        ctx.file_path = source;
     } else {
-        audd_client_set_error(client,
-            "audd: source must be an HTTP URL (http:// or https://) or an existing file path", 0);
-        return AUDD_ERR_INVALID_ARGUMENT;
+        audd_file_state_t state = audd_file_state(source);
+        if (state != AUDD_FILE_READABLE) {
+            audd_client_set_error(client, state == AUDD_FILE_UNREADABLE
+                ? "audd: the file can't be read"
+                : "audd: source must be an HTTP URL (http:// or https://) or an existing file path", 0);
+            return AUDD_ERR_INVALID_ARGUMENT;
+        }
+        ctx.file_path = source;
     }
     return cc_send(client, &ctx);
 }

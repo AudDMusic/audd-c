@@ -1,5 +1,5 @@
 /*
- * audd.h — Official C SDK for the AudD music recognition API.
+ * audd.h - Official C SDK for the AudD music recognition API.
  *
  * Identify music from a short audio clip, a long audio file, or a live
  * stream. See https://docs.audd.io for the underlying HTTP API.
@@ -190,7 +190,7 @@ AUDD_API audd_options_t audd_options_default(void);
  *
  * Thread-safety: audd_client_t is safe to share across threads. Multiple
  * requests may run concurrently on one client, and audd_client_set_api_token
- * may be called from another thread while requests are in flight — each
+ * may be called from another thread while requests are in flight: each
  * request snapshots the token before building its body, so a rotation never
  * corrupts an in-flight request (it uses whichever token was current when it
  * started). The last-error / last-request-id state is likewise guarded; see
@@ -257,7 +257,7 @@ AUDD_API const char *audd_client_api_token(const audd_client_t *client);
  *  (any subsequent request, or a next error). Copy it (e.g. strdup) if you
  *  need to retain it. Calling this is data-race free, but do not dereference
  *  the returned pointer while another thread may be running a request or
- *  otherwise mutating this client's error state — snapshot the string on the
+ *  otherwise mutating this client's error state: snapshot the string on the
  *  same thread that produced the error, or copy under your own synchronization.
  *  audd_last_error_code (returned by value) is always safe. */
 AUDD_API const char *audd_last_error_message(const audd_client_t *client);
@@ -292,7 +292,7 @@ typedef struct {
     /** NULL-terminated array of strings; e.g. {"apple_music","spotify",NULL}.
      *  Pass NULL or {NULL} for the default lean response. */
     const char **return_metadata;
-    /** ISO country market code. NULL → server default ("us"). */
+    /** ISO country market code. NULL: server default ("us"). */
     const char *market;
     /** Additional form fields the typed params don't cover, as a
      *  NULL-terminated alternating key/value array: {"k1","v1","k2","v2",NULL}.
@@ -309,9 +309,9 @@ typedef struct {
  * positive match (caller frees with audd_recognition_free), to NULL on a
  * "no match" success response, or unchanged on error. err return value
  * disambiguates the three cases:
- *   - AUDD_OK + *out_result != NULL  → match
- *   - AUDD_OK + *out_result == NULL  → no match
- *   - AUDD_ERR_*                     → error (use audd_last_error_message)
+ *   - AUDD_OK + *out_result != NULL: match
+ *   - AUDD_OK + *out_result == NULL: no match
+ *   - AUDD_ERR_*: error (use audd_last_error_message)
  *
  * options may be NULL (defaults). Thread-safety: safe to call concurrently
  * with itself and with audd_client_set_api_token on another thread.
@@ -332,7 +332,7 @@ AUDD_API audd_error_t audd_recognize_bytes(audd_client_t *client,
 /** Free a recognition result. NULL-safe. */
 AUDD_API void audd_recognition_free(audd_recognition_t *r);
 
-/* Recognition getters: returned strings are owned by `r` — copy if needed
+/* Recognition getters: returned strings are owned by `r`: copy if needed
  * to outlive the result. NULL is returned for absent fields. */
 
 AUDD_API const char *audd_recognition_get_timecode(const audd_recognition_t *r);
@@ -434,7 +434,7 @@ AUDD_API int         audd_musicbrainz_get_length(const audd_musicbrainz_entry_t 
 AUDD_API const char *audd_musicbrainz_get_score(const audd_musicbrainz_entry_t *m);
 
 /* ---------------------------------------------------------------------- *
- * Recognition (long file — enterprise)                                     *
+ * Recognition (long file, enterprise)                                      *
  * ---------------------------------------------------------------------- */
 
 /* Start from audd_enterprise_options_default(): a zero-initialised struct
@@ -561,7 +561,7 @@ AUDD_API void audd_string_free(char *s);
 typedef struct {
     const char *url;
     int radio_id;
-    /** NULL or "" → server default (callback at song end). "before" → at start. */
+    /** NULL or "": server default (callback at song end). "before": at start. */
     const char *callbacks;
     /** Additional form fields the typed params don't cover, as a
      *  NULL-terminated alternating key/value array. Typed params (`url`,
@@ -651,7 +651,7 @@ AUDD_API const char *audd_stream_callback_song_get_upc(const audd_stream_callbac
 AUDD_API int         audd_stream_callback_song_has_audio_id(const audd_stream_callback_song_t *s);
 AUDD_API int         audd_stream_callback_song_get_audio_id(const audd_stream_callback_song_t *s);
 
-/** Read a field outside the typed surface by JSON key — for example the
+/** Read a field outside the typed surface by JSON key, for example the
  *  "apple_music" or "spotify" block requested via the callback URL's
  *  return_metadata: the field's raw JSON (string-quoted, number, or
  *  object/array source). NULL when the key is absent or has a typed getter
@@ -675,7 +675,7 @@ AUDD_API const char *audd_stream_callback_notification_raw_response(const audd_s
 /**
  * Derive the 9-char longpoll category for a given API token + radio_id.
  *
- * Pure function — no network call. Useful for sharing categories with
+ * Pure function, no network call. Useful for sharing categories with
  * browser/widget code without leaking the api_token (run on a server,
  * ship the 9-char category to the frontend).
  *
@@ -697,9 +697,9 @@ AUDD_API audd_error_t audd_streams_derive_longpoll_category(const audd_client_t 
  * A longpoll subscription runs on the calling thread and reports through
  * callback functions:
  *
- *   - on_match(match, ud)        — once per recognition event
- *   - on_notification(notif, ud) — once per stream-lifecycle event
- *   - on_error(err, msg, ud)     — once, when the run ends with an error
+ *   - on_match(match, ud)        - once per recognition event
+ *   - on_notification(notif, ud) - once per stream-lifecycle event
+ *   - on_error(err, msg, ud)     - once, when the run ends with an error
  *
  * and, optionally, through an on_retry callback set on a handle (see
  * audd_longpoll_set_on_retry).
@@ -757,7 +757,7 @@ typedef struct {
     /** Server timestamp in milliseconds since the Unix epoch, as carried by
      *  an earlier longpoll response: only newer events are delivered.
      *  0 = start from now. */
-    long since_time;
+    int64_t since_time;
     /** How long, in seconds, the server holds each request open waiting for
      *  events: 1 to 120. 0 or less means 50. */
     int  timeout;
@@ -852,7 +852,7 @@ AUDD_API void audd_longpoll_close(audd_longpoll_t *handle);
  *
  * NOT music recognition. Adds songs to your account's private fingerprint
  * database so AudD's recognition can later identify your own tracks for
- * your account only. Requires custom-catalog access on your token —
+ * your account only. Requires custom-catalog access on your token:
  * contact api@audd.io.
  */
 

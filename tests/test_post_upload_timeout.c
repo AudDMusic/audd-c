@@ -10,15 +10,11 @@
 #include "audd_internal.h"
 #include "unity.h"
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <pthread.h>
+#include "test_platform.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -58,7 +54,7 @@ static int read_full_request(int conn)
 
     /* Headers. */
     while (hdr_end == 0 && got < sizeof(buf) - 1) {
-        ssize_t n = read(conn, buf + got, sizeof(buf) - 1 - got);
+        ssize_t n = test_recv(conn, buf + got, sizeof(buf) - 1 - got);
         if (n <= 0) return -1;
         got += (size_t)n;
         buf[got] = '\0';
@@ -76,7 +72,7 @@ static int read_full_request(int conn)
      * acknowledge it so the body always flows. */
     if (find_header(buf, hdr_end, "expect:") != NULL) {
         static const char cont[] = "HTTP/1.1 100 Continue\r\n\r\n";
-        if (write(conn, cont, sizeof(cont) - 1) < 0) return -1;
+        if (test_send(conn, cont, sizeof(cont) - 1) < 0) return -1;
     }
 
     /* Body. */
@@ -87,7 +83,7 @@ static int read_full_request(int conn)
         if ((long)want > content_length - body_got) {
             want = (size_t)(content_length - body_got);
         }
-        ssize_t n = read(conn, sink, want);
+        ssize_t n = test_recv(conn, sink, want);
         if (n <= 0) return -1;
         body_got += (long)n;
     }
@@ -98,10 +94,10 @@ static void *server_main(void *arg)
 {
     server_t *srv = (server_t *)arg;
     for (;;) {
-        int conn = accept(srv->listen_fd, NULL, NULL);
+        int conn = (int)accept(srv->listen_fd, NULL, NULL);
         if (conn < 0) break;
         if (srv->stop) {
-            close(conn);
+            test_close_socket(conn);
             break;
         }
         if (read_full_request(conn) == 0) {
@@ -109,9 +105,9 @@ static void *server_main(void *arg)
             /* Hang: send nothing; drain until the client times out and
              * closes the connection. */
             char sink[4096];
-            while (read(conn, sink, sizeof(sink)) > 0) {}
+            while (test_recv(conn, sink, sizeof(sink)) > 0) {}
         }
-        close(conn);
+        test_close_socket(conn);
     }
     return NULL;
 }
@@ -119,10 +115,11 @@ static void *server_main(void *arg)
 /* Bind 127.0.0.1:0, listen; returns the fd and writes the port. */
 static int listen_on_ephemeral_port(int *port_out)
 {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    test_sockets_start();
+    int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
     TEST_ASSERT_TRUE_MESSAGE(fd >= 0, "socket() failed");
     int one = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
 
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
@@ -217,7 +214,7 @@ void test_timeout_after_upload_one_attempt(void)
 
     /* Wake the accept loop and join. */
     srv.stop = 1;
-    int wake = socket(AF_INET, SOCK_STREAM, 0);
+    int wake = (int)socket(AF_INET, SOCK_STREAM, 0);
     if (wake >= 0) {
         struct sockaddr_in addr;
         memset(&addr, 0, sizeof(addr));
@@ -225,10 +222,10 @@ void test_timeout_after_upload_one_attempt(void)
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         addr.sin_port = htons((unsigned short)port);
         (void)connect(wake, (struct sockaddr *)&addr, sizeof(addr));
-        close(wake);
+        test_close_socket(wake);
     }
     pthread_join(th, NULL);
-    close(srv.listen_fd);
+    test_close_socket(srv.listen_fd);
 }
 
 /* Connect refused: the body was never sent, so the failure is pre-upload and
@@ -239,7 +236,7 @@ void test_connect_refused_pre_upload_and_retried(void)
      * refused. */
     int port = 0;
     int fd = listen_on_ephemeral_port(&port);
-    close(fd);
+    test_close_socket(fd);
 
     char url[64];
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/", port);

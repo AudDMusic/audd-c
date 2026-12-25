@@ -1,4 +1,4 @@
-/* audd_version.h — version macro, compile-time constant. */
+/* audd_version.h - version macro, compile-time constant. */
 #ifndef AUDD_VERSION_H
 #define AUDD_VERSION_H
 

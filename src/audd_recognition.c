@@ -6,7 +6,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "../vendor/cJSON/cJSON.h"
 
@@ -760,9 +759,8 @@ static int recognize_attempt(audd_client_t *client,
     form.fields = fields;
 
     if (ctx->file_path) {
-        const char *base = strrchr(ctx->file_path, '/');
         file.name = "file";
-        file.filename = base ? base + 1 : ctx->file_path;
+        file.filename = audd_base_name(ctx->file_path);
         file.content_type = "application/octet-stream";
         file.path = ctx->file_path;
         form.file = &file;
@@ -831,12 +829,6 @@ audd_enterprise_options_t audd_enterprise_options_default(void)
     return o;
 }
 
-static int file_exists(const char *path)
-{
-    struct stat st;
-    return path != NULL && stat(path, &st) == 0 && !S_ISDIR(st.st_mode);
-}
-
 static audd_error_t do_recognize_common(audd_client_t *client,
                                         const char *source_url_or_path,
                                         const void *bytes, size_t bytes_size,
@@ -877,10 +869,14 @@ static audd_error_t do_recognize_common(audd_client_t *client,
     } else if (source_url_or_path != NULL) {
         if (audd_url_is_http(source_url_or_path)) {
             ctx.url = source_url_or_path;
-        } else if (file_exists(source_url_or_path)) {
-            ctx.file_path = source_url_or_path;
         } else {
-            char *m = audd_aprintf(
+            ctx.file_path = source_url_or_path;
+        }
+        audd_file_state_t state = ctx.file_path != NULL ? audd_file_state(ctx.file_path) : AUDD_FILE_READABLE;
+        if (state != AUDD_FILE_READABLE) {
+            char *m = state == AUDD_FILE_UNREADABLE
+                ? audd_aprintf("audd: %.256s can't be read", source_url_or_path)
+                : audd_aprintf(
                 "audd: %.256s is not an HTTP URL (must start with http:// or https://) "
                 "and is not an existing file path", source_url_or_path);
             audd_client_set_error(client, m ? m : "invalid source", 0);

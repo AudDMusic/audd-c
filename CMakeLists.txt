@@ -8,7 +8,14 @@ project(audd
 
 option(AUDD_BUILD_EXAMPLES "Build example programs" OFF)
 option(AUDD_BUILD_TESTS    "Build unit tests"       OFF)
-option(AUDD_BUILD_SHARED   "Build shared library"   ON)
+# On Windows, a program that links to a DLL only starts if it finds the DLL, so
+# the static library is the default there.
+if(WIN32)
+    set(AUDD_BUILD_SHARED_DEFAULT OFF)
+else()
+    set(AUDD_BUILD_SHARED_DEFAULT ON)
+endif()
+option(AUDD_BUILD_SHARED   "Build shared library"   ${AUDD_BUILD_SHARED_DEFAULT})
 option(AUDD_BUILD_STATIC   "Build static library"   ON)
 
 set(CMAKE_C_VISIBILITY_PRESET hidden)
@@ -22,8 +29,11 @@ endif()
 
 # --- Dependencies ----------------------------------------------------------
 # Prefer pkg-config for libcurl (most flexible across distros), fall back to
-# CMake's bundled FindCURL.
-find_package(PkgConfig QUIET)
+# CMake's bundled FindCURL. On Windows, only the latter: a pkg-config that
+# happens to be there belongs to another compiler.
+if(NOT WIN32)
+    find_package(PkgConfig QUIET)
+endif()
 if(PkgConfig_FOUND)
     pkg_check_modules(CURL libcurl)
 endif()
@@ -31,8 +41,13 @@ if(NOT CURL_FOUND)
     find_package(CURL REQUIRED)
 endif()
 
-set(THREADS_PREFER_PTHREAD_FLAG ON)
-find_package(Threads REQUIRED)
+# On Windows, the locks come with the system.
+set(AUDD_THREADS "")
+if(NOT WIN32)
+    set(THREADS_PREFER_PTHREAD_FLAG ON)
+    find_package(Threads REQUIRED)
+    set(AUDD_THREADS Threads::Threads)
+endif()
 
 # --- Sources ---------------------------------------------------------------
 set(AUDD_VENDOR_SOURCES
@@ -40,6 +55,7 @@ set(AUDD_VENDOR_SOURCES
 )
 
 set(AUDD_SOURCES
+    src/audd_platform.c
     src/audd_alloc.c
     src/audd_error.c
     src/audd_md5.c
@@ -63,41 +79,62 @@ set(AUDD_PUBLIC_HEADERS
 )
 
 # --- Object library, then shared + static derive from it ------------------
+function(audd_compile_settings tgt)
+    target_include_directories(${tgt}
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:include>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+            ${CMAKE_CURRENT_SOURCE_DIR}/vendor/cJSON
+    )
+    target_compile_features(${tgt} PRIVATE c_std_99)
+    if(TARGET CURL::libcurl)
+        target_link_libraries(${tgt} PRIVATE CURL::libcurl) # its include folders and definitions
+    elseif(CURL_INCLUDE_DIRS)
+        target_include_directories(${tgt} PRIVATE ${CURL_INCLUDE_DIRS})
+    endif()
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+        target_compile_options(${tgt} PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    endif()
+    if(WIN32)
+        # CJSON_HIDE_SYMBOLS: on Windows, cJSON exports its functions unless it's told not to.
+        target_compile_definitions(${tgt} PRIVATE CJSON_HIDE_SYMBOLS _CRT_SECURE_NO_WARNINGS)
+    endif()
+    if(MSVC)
+        target_compile_options(${tgt} PRIVATE /utf-8)
+    endif()
+    set_target_properties(${tgt} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endfunction()
+
 add_library(audd_objlib OBJECT ${AUDD_SOURCES})
-target_include_directories(audd_objlib
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/vendor/cJSON
-)
-target_compile_features(audd_objlib PRIVATE c_std_99)
-if(CURL_INCLUDE_DIRS)
-    target_include_directories(audd_objlib PRIVATE ${CURL_INCLUDE_DIRS})
-endif()
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
-    target_compile_options(audd_objlib PRIVATE -Wall -Wextra -Wno-unused-parameter -fPIC)
-endif()
-set_target_properties(audd_objlib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+audd_compile_settings(audd_objlib)
 
 # Public targets that add interface deps (libcurl) without duplicating source.
 if(AUDD_BUILD_SHARED)
-    add_library(audd SHARED $<TARGET_OBJECTS:audd_objlib>)
+    if(WIN32)
+        # A DLL has the functions that were marked as exported when it was
+        # compiled, and the static library should have no such marks.
+        add_library(audd SHARED ${AUDD_SOURCES})
+        audd_compile_settings(audd)
+        target_compile_definitions(audd PRIVATE AUDD_BUILDING_DLL INTERFACE AUDD_USING_DLL)
+    else()
+        add_library(audd SHARED $<TARGET_OBJECTS:audd_objlib>)
+    endif()
     target_include_directories(audd
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
             $<INSTALL_INTERFACE:include>
     )
-    if(CURL_LIBRARIES)
-        target_link_libraries(audd PRIVATE ${CURL_LIBRARIES})
-    elseif(TARGET CURL::libcurl)
+    if(TARGET CURL::libcurl)
         target_link_libraries(audd PRIVATE CURL::libcurl)
+    else()
+        target_link_libraries(audd PRIVATE ${CURL_LIBRARIES})
     endif()
     if(CURL_LDFLAGS_OTHER)
         target_link_options(audd PRIVATE ${CURL_LDFLAGS_OTHER})
     endif()
-    target_link_libraries(audd PRIVATE Threads::Threads)
+    target_link_libraries(audd PRIVATE ${AUDD_THREADS})
     set_target_properties(audd PROPERTIES
         VERSION ${PROJECT_VERSION}
         SOVERSION ${PROJECT_VERSION_MAJOR}
@@ -112,13 +149,21 @@ if(AUDD_BUILD_STATIC)
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
             $<INSTALL_INTERFACE:include>
     )
-    if(CURL_LIBRARIES)
-        target_link_libraries(audd_static PUBLIC ${CURL_LIBRARIES})
-    elseif(TARGET CURL::libcurl)
+    if(TARGET CURL::libcurl)
         target_link_libraries(audd_static PUBLIC CURL::libcurl)
+    else()
+        target_link_libraries(audd_static PUBLIC ${CURL_LIBRARIES})
     endif()
-    target_link_libraries(audd_static PUBLIC Threads::Threads)
+    target_link_libraries(audd_static PUBLIC ${AUDD_THREADS})
     set_target_properties(audd_static PROPERTIES OUTPUT_NAME audd)
+    if(AUDD_BUILD_SHARED AND WIN32)
+        # audd.lib is the import library of audd.dll.
+        set_target_properties(audd_static PROPERTIES OUTPUT_NAME audd_static)
+    endif()
+    if(NOT AUDD_BUILD_SHARED)
+        # Projects link to `audd`, whichever library it is.
+        add_library(audd ALIAS audd_static)
+    endif()
 endif()
 
 # --- Examples --------------------------------------------------------------
@@ -155,6 +200,11 @@ install(FILES ${AUDD_PUBLIC_HEADERS}
 )
 
 # pkg-config file for downstream consumers.
+if(WIN32)
+    set(AUDD_PC_THREADS "")
+else()
+    set(AUDD_PC_THREADS "-pthread")
+endif()
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/audd.pc.in"
     "${CMAKE_CURRENT_BINARY_DIR}/audd.pc"

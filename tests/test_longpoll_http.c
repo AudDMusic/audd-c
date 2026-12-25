@@ -9,8 +9,6 @@
 #include "test_fixtures.h"
 #include "mock_http_server.h"
 
-#include <pthread.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,9 +145,9 @@ static void start_run(runner_t *r, long backoff_start_ms, long backoff_max_ms)
 /* Wait (bounded) for the run to return by itself. */
 static int wait_done(runner_t *r, long timeout_ms)
 {
-    long deadline = mock_now_ms() + timeout_ms;
-    while (!__atomic_load_n(&r->done, __ATOMIC_SEQ_CST) && mock_now_ms() < deadline) {
-        mock_sleep_ms(5);
+    long deadline = test_now_ms() + timeout_ms;
+    while (!__atomic_load_n(&r->done, __ATOMIC_SEQ_CST) && test_now_ms() < deadline) {
+        test_sleep_ms(5);
     }
     return __atomic_load_n(&r->done, __ATOMIC_SEQ_CST);
 }
@@ -159,13 +157,13 @@ static int wait_done(runner_t *r, long timeout_ms)
  * than hanging it. */
 static long close_and_join(runner_t *r)
 {
-    long t0 = mock_now_ms();
+    long t0 = test_now_ms();
     audd_longpoll_close(r->handle);
     if (!wait_done(r, 5000)) {
         fprintf(stderr, "longpoll did not stop within 5 s of audd_longpoll_close\n");
         abort();
     }
-    long elapsed = mock_now_ms() - t0;
+    long elapsed = test_now_ms() - t0;
     pthread_join(r->thread, NULL);
     return elapsed;
 }
@@ -274,7 +272,7 @@ void test_since_time_option_is_sent(void)
     r.handle = audd_longpoll_new();
     r.opts = audd_longpoll_options_default();
     r.opts.skip_callback_check = 1;
-    r.opts.since_time = 1700000000123L;
+    r.opts.since_time = 1700000000123; /* more than 32 bits */
     r.cb = callbacks();
     TEST_ASSERT_EQUAL_INT(0, pthread_create(&r.thread, NULL, run_main, &r));
     TEST_ASSERT_EQUAL_INT(1, mock_wait_requests(&g_srv, 1, 5000));
@@ -294,7 +292,7 @@ void test_error_body_ends_the_run_after_one_request(void)
     start_run(&r, 10, 20);
     TEST_ASSERT_TRUE_MESSAGE(wait_done(&r, 5000), "the run must end on an error body");
     pthread_join(r.thread, NULL);
-    mock_sleep_ms(200);
+    test_sleep_ms(200);
     TEST_ASSERT_EQUAL_INT(1, mock_request_count(&g_srv));
     TEST_ASSERT_EQUAL_INT(AUDD_ERR_INVALID_REQUEST, r.result);
     TEST_ASSERT_EQUAL_INT(1, g_rec.errors);
@@ -335,7 +333,7 @@ static void assert_bounded(const char *body, long window_ms, int max_requests,
     serve(script, 1, 0); /* repeats the body forever */
     runner_t r;
     start_run(&r, backoff_start_ms, backoff_max_ms);
-    mock_sleep_ms(window_ms);
+    test_sleep_ms(window_ms);
     close_and_join(&r);
     int n = mock_request_count(&g_srv);
     char msg[256];
@@ -421,7 +419,7 @@ void test_close_interrupts_a_waiting_request(void)
     runner_t r;
     start_run(&r, 0, 0);
     TEST_ASSERT_EQUAL_INT(1, mock_wait_requests(&g_srv, 1, 5000));
-    mock_sleep_ms(100);
+    test_sleep_ms(100);
     long elapsed = close_and_join(&r);
     TEST_ASSERT_TRUE_MESSAGE(elapsed < 3000, "close must abort the waiting request");
     TEST_ASSERT_EQUAL_INT(AUDD_OK, r.result);
@@ -437,7 +435,7 @@ void test_close_interrupts_a_pause(void)
     runner_t r;
     start_run(&r, 20000, 30000);
     TEST_ASSERT_EQUAL_INT(1, mock_wait_requests(&g_srv, 1, 5000));
-    mock_sleep_ms(100);
+    test_sleep_ms(100);
     long elapsed = close_and_join(&r);
     TEST_ASSERT_TRUE_MESSAGE(elapsed < 1000, "close must cut the pause short");
     TEST_ASSERT_EQUAL_INT(1, mock_request_count(&g_srv));
@@ -451,10 +449,10 @@ void test_client_close_stops_the_run(void)
     runner_t r;
     start_run(&r, 0, 0);
     TEST_ASSERT_EQUAL_INT(1, mock_wait_requests(&g_srv, 1, 5000));
-    long t0 = mock_now_ms();
+    long t0 = test_now_ms();
     audd_client_close(r.client);
     TEST_ASSERT_TRUE(wait_done(&r, 5000));
-    TEST_ASSERT_TRUE(mock_now_ms() - t0 < 3000);
+    TEST_ASSERT_TRUE(test_now_ms() - t0 < 3000);
     pthread_join(r.thread, NULL);
     TEST_ASSERT_EQUAL_INT(AUDD_OK, r.result);
     TEST_ASSERT_EQUAL_INT(0, g_rec.errors);
@@ -471,7 +469,7 @@ void test_closed_handle_returns_without_a_request(void)
     audd_longpoll_close(h); /* idempotent */
     audd_longpoll_callbacks_t cb = callbacks();
     TEST_ASSERT_EQUAL_INT(AUDD_OK, audd_longpoll_run_with_handle(h, c, kCategory, NULL, &cb));
-    mock_sleep_ms(100);
+    test_sleep_ms(100);
     TEST_ASSERT_EQUAL_INT(0, mock_request_count(&g_srv));
     TEST_ASSERT_EQUAL_INT(0, g_rec.errors);
     audd_longpoll_free(h);
@@ -616,9 +614,9 @@ void test_run_owned_handle_polls_and_closes(void)
     audd_longpoll_t *h = __atomic_load_n(&o.handle, __ATOMIC_SEQ_CST);
     TEST_ASSERT_NOT_NULL(h);
     audd_longpoll_close(h);
-    long deadline = mock_now_ms() + 5000;
-    while (!__atomic_load_n(&o.done, __ATOMIC_SEQ_CST) && mock_now_ms() < deadline) {
-        mock_sleep_ms(5);
+    long deadline = test_now_ms() + 5000;
+    while (!__atomic_load_n(&o.done, __ATOMIC_SEQ_CST) && test_now_ms() < deadline) {
+        test_sleep_ms(5);
     }
     if (!__atomic_load_n(&o.done, __ATOMIC_SEQ_CST)) abort();
     pthread_join(th, NULL);
@@ -633,9 +631,7 @@ void test_run_owned_handle_polls_and_closes(void)
 
 int main(void)
 {
-    /* A write to a connection the client already closed must not end the
-     * test binary. */
-    signal(SIGPIPE, SIG_IGN);
+    test_ignore_sigpipe();
     unsetenv("AUDD_API_TOKEN");
     unsetenv("http_proxy");
     unsetenv("HTTP_PROXY");

@@ -7,7 +7,7 @@
 #include "audd_internal.h"
 #include "unity.h"
 
-#include <pthread.h>
+#include "test_platform.h"
 #include <stdio.h>
 #include <string.h>
 

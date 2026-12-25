@@ -1,18 +1,11 @@
 /* audd_http.c — libcurl-backed HTTP transport. */
 
-/* nanosleep is POSIX, not ISO C: a strict -std=c99 build with glibc declares
- * it only when asked. macOS declares it either way. */
-#if !defined(_POSIX_C_SOURCE) && !defined(__APPLE__)
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 #include "audd_internal.h"
 
 #include <curl/curl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <ctype.h>
 
 #include "../vendor/cJSON/cJSON.h"
@@ -59,7 +52,7 @@ static size_t header_cb(char *buffer, size_t size, size_t nitems, void *userdata
     /* Look for "X-Request-Id: ..." (case-insensitive). */
     static const char k[] = "X-Request-Id:";
     const size_t klen = sizeof(k) - 1;
-    if (total > klen && strncasecmp(buffer, k, klen) == 0) {
+    if (total > klen && audd_strncasecmp(buffer, k, klen) == 0) {
         size_t start = klen;
         while (start < total && (buffer[start] == ' ' || buffer[start] == '\t')) ++start;
         size_t end = total;
@@ -164,6 +157,42 @@ static char *transfer_error_message(const cancel_ctx_t *cancel, CURLcode rc)
     return audd_aprintf("audd: connection error: %s", curl_easy_strerror(rc));
 }
 
+#ifdef _WIN32
+/* libcurl's own way opens the file in the code page of the system, which has
+ * only some of the letters that names of music files are made of. */
+static size_t file_read(char *buffer, size_t size, size_t nitems, void *file)
+{
+    size_t n = fread(buffer, size, nitems, (FILE *)file);
+    return n == 0 && ferror((FILE *)file) ? CURL_READFUNC_ABORT : n * size;
+}
+
+static int file_seek(void *file, curl_off_t offset, int origin)
+{
+    return _fseeki64((FILE *)file, offset, origin) == 0 ? CURL_SEEKFUNC_OK : CURL_SEEKFUNC_CANTSEEK;
+}
+
+static void file_close(void *file) { fclose((FILE *)file); }
+
+static int attach_file(curl_mimepart *part, const char *path)
+{
+    curl_off_t size = -1;
+    FILE      *file = audd_open_file(path);
+    if (file == NULL) return 0;
+    if (_fseeki64(file, 0, SEEK_END) == 0) {
+        size = (curl_off_t)_ftelli64(file);
+        rewind(file);
+    }
+    if (curl_mime_data_cb(part, size, file_read, size >= 0 ? file_seek : NULL, file_close, file) == CURLE_OK) return 1;
+    fclose(file);
+    return 0;
+}
+#else
+static int attach_file(curl_mimepart *part, const char *path)
+{
+    return curl_mime_filedata(part, path) == CURLE_OK;
+}
+#endif
+
 int audd_failure_is_pre_upload(int curl_code,
                                long long uploaded_body_bytes,
                                long http_status)
@@ -264,6 +293,7 @@ int audd_http_post(audd_client_t *client,
     }
 
     /* File part. */
+    int attached = 1;
     if (form != NULL && form->file != NULL) {
         curl_mimepart *part = curl_mime_addpart(mime);
         curl_mime_name(part, form->file->name ? form->file->name : "file");
@@ -274,7 +304,7 @@ int audd_http_post(audd_client_t *client,
             curl_mime_type(part, "application/octet-stream");
         }
         if (form->file->path != NULL) {
-            curl_mime_filedata(part, form->file->path);
+            attached = attach_file(part, form->file->path);
         } else {
             curl_mime_data(part, (const char *)form->file->data, form->file->size);
         }
@@ -283,6 +313,16 @@ int audd_http_post(audd_client_t *client,
     /* curl_mime_data copied the token bytes into the mime part; the snapshot
      * is no longer needed. */
     audd_free(api_token);
+
+    if (!attached) {
+        /* Without its file, the request would be one for an empty recording. */
+        if (body_was_uploaded) *body_was_uploaded = 0;
+        audd_client_set_error(client, "audd: the file can't be read", 0);
+        audd_free(request_id);
+        curl_mime_free(mime);
+        curl_easy_cleanup(eh);
+        return -1;
+    }
 
     CURLcode rc = curl_easy_perform(eh);
     long status = 0;
@@ -441,16 +481,6 @@ int audd_http_get_ex(audd_client_t *client,
  * Retry-driven runner.                                                 *
  * ------------------------------------------------------------------ */
 
-#include <time.h>
-
-static void sleep_ms(long ms)
-{
-    struct timespec ts;
-    ts.tv_sec = ms / 1000;
-    ts.tv_nsec = (long)(ms % 1000) * 1000000L;
-    nanosleep(&ts, NULL);
-}
-
 /* Longest single sleep inside an interruptible wait, so a close takes effect
  * within this many milliseconds. */
 static const long kWaitSliceMs = 50;
@@ -462,7 +492,7 @@ int audd_wait_ms(audd_client_t *client, volatile int *cancel, long ms)
         if (cancel != NULL && AUDD_FLAG_GET(cancel) != 0) return 0;
         if (ms <= 0) return 1;
         long slice = ms < kWaitSliceMs ? ms : kWaitSliceMs;
-        sleep_ms(slice);
+        audd_sleep_ms(slice);
         ms -= slice;
     }
 }
