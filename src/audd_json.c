@@ -314,8 +314,7 @@ char *audd_json_print_field(const cJSON *obj, const char *key)
 /* ------------------------------------------------------------------ *
  * Top-level response decoding.                                        *
  *
- * Mirrors decodeOrRaise in audd-go. Sets the client's last-error
- * scratch state on any error condition.                               *
+ * Sets the client's last-error scratch state on any error condition.  *
  * ------------------------------------------------------------------ */
 
 static const int kHttpClientErrorFloor = 400;

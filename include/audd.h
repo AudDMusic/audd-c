@@ -2,7 +2,7 @@
  * audd.h - Official C SDK for the AudD music recognition API.
  *
  * Identify music from a short audio clip, a long audio file, or a live
- * stream. See https://docs.audd.io for the underlying HTTP API.
+ * stream. See https://docs.audd.io for the API itself.
  *
  * Copyright (c) 2026 AudD, LLC (https://audd.io). Licensed under the MIT license. See LICENSE.
  */
@@ -75,10 +75,9 @@ AUDD_API void audd_set_allocator(const audd_allocator_t *alloc);
 /**
  * Error sentinel returned from every fallible audd_* call.
  *
- * Mirrors audd-go's sentinel errors: callers can switch on the category
- * without parsing strings. Use audd_last_error_message(client) /
- * audd_last_error_code(client) for the human-readable detail and the
- * AudD numeric error code (e.g. 901, 904).
+ * Switch on the category without parsing strings. Use
+ * audd_last_error_message(client) / audd_last_error_code(client) for the
+ * human-readable detail and the AudD numeric error code (e.g. 901, 904).
  */
 typedef enum {
     AUDD_OK                          = 0,
@@ -356,7 +355,7 @@ AUDD_API int audd_recognition_is_custom_match(const audd_recognition_t *r);
 /** Full unparsed JSON for the result block. Owned by `r`. */
 AUDD_API const char *audd_recognition_raw_response(const audd_recognition_t *r);
 
-/** Read an unknown / undocumented field from the result by JSON key. The
+/** Read a field outside the getters above from the result by JSON key. The
  *  returned string is the field's raw JSON (string-quoted, number, or
  *  object/array source). NULL when key not present. Owned by `r`. */
 AUDD_API const char *audd_recognition_extra(const audd_recognition_t *r,
@@ -626,8 +625,8 @@ AUDD_API int         audd_stream_callback_match_get_play_length(const audd_strea
 /** Top match. Owned by `m`. Never NULL on a successfully parsed match. */
 AUDD_API const audd_stream_callback_song_t *audd_stream_callback_match_get_song(const audd_stream_callback_match_t *m);
 
-/** Number of alternative candidates. Almost always 0; nonzero only when
- *  the same fingerprint resolves to multiple variant catalog releases. */
+/** Number of other candidates for the same play. May be 0. They may have a
+ *  different artist or title from the top match. */
 AUDD_API size_t audd_stream_callback_match_alternatives_count(const audd_stream_callback_match_t *m);
 AUDD_API const audd_stream_callback_song_t *audd_stream_callback_match_get_alternative(const audd_stream_callback_match_t *m, size_t i);
 
