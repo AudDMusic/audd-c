@@ -19,6 +19,9 @@ sudo apt-get install libcurl4-openssl-dev cmake
 
 # macOS (libcurl is there already)
 brew install cmake
+
+# Windows
+vcpkg install curl
 ```
 
 Drop the SDK into your CMake project via `FetchContent`:
@@ -27,14 +30,14 @@ Drop the SDK into your CMake project via `FetchContent`:
 include(FetchContent)
 FetchContent_Declare(audd
     GIT_REPOSITORY https://github.com/AudDMusic/audd-c.git
-    GIT_TAG        v1.5.20
+    GIT_TAG        v1.6.0
 )
 FetchContent_MakeAvailable(audd)
 
 target_link_libraries(your_app PRIVATE audd)
 ```
 
-On Windows, version 1.5.20 doesn't build. Until the next version is out, write `GIT_TAG main`, run `vcpkg install curl`, and pass vcpkg's toolchain file to CMake: `-DCMAKE_TOOLCHAIN_FILE=C:/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake`.
+On Windows, pass vcpkg's toolchain file to CMake, so that it finds libcurl: `-DCMAKE_TOOLCHAIN_FILE=C:/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake`.
 
 Or build & install system-wide:
 
@@ -117,9 +120,9 @@ for (size_t i = 0; i < audd_enterprise_result_count(r); ++i) {
 audd_enterprise_result_free(r);
 ```
 
-Version 1.5.20 requires a C99 compiler on a POSIX system (Linux, macOS).
+Requires a C99 compiler on Linux, macOS or Windows.
 
-All texts are UTF-8, also the paths of files. On Windows, call `SetConsoleOutputCP(CP_UTF8)` before you print them to the console.
+All texts are UTF-8, also the paths of files. On Windows, call `SetConsoleOutputCP(CP_UTF8)` from `windows.h` before you print them to the console.
 
 ## Authentication
 
@@ -303,6 +306,11 @@ Retries are cost-aware:
 - Mutating endpoints retry only on pre-upload connection failures.
 - Custom-catalog uploads are never retried automatically (see
   [Custom catalog](#custom-catalog-advanced)).
+
+A request that uses a deprecated parameter is answered as before, and the SDK
+writes the API's message about it to stderr. To receive the message instead,
+call `audd_client_set_on_deprecation(client, fn, user_data)` before the first
+request.
 
 ### Plugging in a custom allocator
 
@@ -492,11 +500,14 @@ audd_string_free(response_json);
 - `audd_string_free` releases heap strings returned by accessors that
   explicitly hand off ownership (`audd_streams_get_callback_url`,
   `audd_advanced_raw_request`). It's NULL-safe.
-- One client can be shared across threads. `audd_client_free` must not run
-  while another thread is still using the client: to stop calls running
-  elsewhere, call `audd_client_close(client)` (they return
-  `AUDD_ERR_CLOSED`, or `AUDD_OK` for a longpoll), wait for those threads to
-  return, then free it.
+- One client can be shared across threads. After a call that failed,
+  `audd_last_error_message`, `audd_last_error_code` and
+  `audd_last_request_id` return the error of the calling thread's own call,
+  whatever other threads do in the meantime.
+- `audd_client_free` must not run while another thread is still using the
+  client: to stop calls running elsewhere, call
+  `audd_client_close(client)` (they return `AUDD_ERR_CLOSED`, or `AUDD_OK`
+  for a longpoll), wait for those threads to return, then free it.
 
 ## License & support
 
