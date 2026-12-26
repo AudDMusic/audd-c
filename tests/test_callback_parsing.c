@@ -1,8 +1,12 @@
-/* test_callback_parsing.c — parity with audd-go ParseCallback tests. */
+/* test_callback_parsing.c — callbacks, and bodies that aren't one. */
 #include "audd.h"
 #include "unity.h"
 
+#include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -201,6 +205,56 @@ void test_not_a_callback(void)
     assert_not_a_callback(nested, sizeof(nested) - 1);
 }
 
+/* Whether a callback is read whose song has a field with this many nested lists, each of them closed. */
+static int accepted(int levels)
+{
+    static char body[8192];
+    char *at = body;
+    at += sprintf(at, "{\"result\":{\"radio_id\":1,\"results\":[{\"artist\":\"A\",\"title\":\"T\",\"x\":");
+    memset(at, '[', (size_t)levels);
+    at += levels;
+    memset(at, ']', (size_t)levels);
+    at += levels;
+    at += sprintf(at, "}]}}");
+    audd_stream_callback_match_t *m = NULL;
+    audd_stream_callback_notification_t *n = NULL;
+    char *err = NULL;
+    audd_error_t e = audd_parse_callback(body, (size_t)(at - body), &m, &n, &err);
+    audd_stream_callback_match_free(m);
+    audd_stream_callback_notification_free(n);
+    audd_string_free(err);
+    return e == AUDD_OK;
+}
+
+static void *small_stack(void *arg)
+{
+    int *results = arg;
+    results[0] = accepted(50);
+    results[1] = accepted(150);
+    if (results[1] == 0) results[2] = accepted(900);
+    return NULL;
+}
+
+/* A thread can have a stack of 128 KB, for example with musl. */
+void test_nested_lists_with_a_small_stack(void)
+{
+    int results[3] = {-1, -1, -1};
+#ifdef _WIN32
+    small_stack(results);
+#else
+    pthread_attr_t attr;
+    pthread_t thread;
+    TEST_ASSERT_EQUAL(0, pthread_attr_init(&attr));
+    TEST_ASSERT_EQUAL(0, pthread_attr_setstacksize(&attr, 128 * 1024));
+    TEST_ASSERT_EQUAL(0, pthread_create(&thread, &attr, small_stack, results));
+    TEST_ASSERT_EQUAL(0, pthread_join(thread, NULL));
+    pthread_attr_destroy(&attr);
+#endif
+    TEST_ASSERT_EQUAL(1, results[0]);
+    TEST_ASSERT_EQUAL(0, results[1]);
+    TEST_ASSERT_EQUAL(0, results[2]);
+}
+
 void test_neither_result_nor_notification(void)
 {
     audd_stream_callback_match_t *m = NULL;
@@ -226,6 +280,7 @@ int main(void)
     RUN_TEST(test_numbers_that_do_not_fit);
     RUN_TEST(test_notification_of_the_wrong_kind_never_hides_a_result);
     RUN_TEST(test_not_a_callback);
+    RUN_TEST(test_nested_lists_with_a_small_stack);
     RUN_TEST(test_neither_result_nor_notification);
     return UNITY_END();
 }

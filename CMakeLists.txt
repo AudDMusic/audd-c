@@ -89,6 +89,9 @@ function(audd_compile_settings tgt)
             ${CMAKE_CURRENT_SOURCE_DIR}/vendor/cJSON
     )
     target_compile_features(${tgt} PRIVATE c_std_99)
+    # Answers and callbacks have a few levels. cJSON's own limit, 1000, needs more
+    # stack than the 128 KB that a thread has with musl.
+    target_compile_definitions(${tgt} PRIVATE CJSON_NESTING_LIMIT=100)
     if(TARGET CURL::libcurl)
         target_link_libraries(${tgt} PRIVATE CURL::libcurl) # its include folders and definitions
     elseif(CURL_INCLUDE_DIRS)
