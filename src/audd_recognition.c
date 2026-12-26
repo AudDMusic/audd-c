@@ -779,6 +779,7 @@ static int recognize_attempt(audd_client_t *client,
     char *endpoint = ctx->is_enterprise
         ? audd_strdup("https://enterprise.audd.io/")
         : audd_aprintf("%s/", audd_client_api_base(client));
+    if (endpoint == NULL) audd_client_set_error(client, "audd: out of memory", 0);
 
     int rc = endpoint != NULL
         ? audd_http_post(client, endpoint, &form, timeout, resp, body_was_uploaded)
@@ -932,7 +933,7 @@ audd_error_t audd_recognize(audd_client_t *client,
                              const audd_recognize_options_t *options,
                              audd_recognition_t **out_result)
 {
-    if (out_result == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (out_result == NULL) return AUDD_FAIL_NULL(client, "out_result");
     *out_result = NULL;
     return do_recognize_common(client, source, NULL, 0, options, NULL, 0, out_result, NULL);
 }
@@ -942,11 +943,10 @@ audd_error_t audd_recognize_bytes(audd_client_t *client,
                                    const audd_recognize_options_t *options,
                                    audd_recognition_t **out_result)
 {
-    if (out_result == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (out_result == NULL) return AUDD_FAIL_NULL(client, "out_result");
     *out_result = NULL;
-    if (data == NULL || size == 0) {
-        return AUDD_ERR_INVALID_ARGUMENT;
-    }
+    if (data == NULL) return AUDD_FAIL_NULL(client, "data");
+    if (size == 0) return audd_client_fail(client, AUDD_ERR_INVALID_ARGUMENT, "audd: size must not be 0");
     return do_recognize_common(client, NULL, data, size, options, NULL, 0, out_result, NULL);
 }
 
@@ -955,7 +955,7 @@ audd_error_t audd_recognize_enterprise(audd_client_t *client,
                                         const audd_enterprise_options_t *options,
                                         audd_enterprise_result_t **out_result)
 {
-    if (out_result == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (out_result == NULL) return AUDD_FAIL_NULL(client, "out_result");
     *out_result = NULL;
     return do_recognize_common(client, source, NULL, 0, NULL, options, 1, NULL, out_result);
 }
@@ -965,8 +965,9 @@ audd_error_t audd_recognize_enterprise_bytes(audd_client_t *client,
                                               const audd_enterprise_options_t *options,
                                               audd_enterprise_result_t **out_result)
 {
-    if (out_result == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (out_result == NULL) return AUDD_FAIL_NULL(client, "out_result");
     *out_result = NULL;
-    if (data == NULL || size == 0) return AUDD_ERR_INVALID_ARGUMENT;
+    if (data == NULL) return AUDD_FAIL_NULL(client, "data");
+    if (size == 0) return audd_client_fail(client, AUDD_ERR_INVALID_ARGUMENT, "audd: size must not be 0");
     return do_recognize_common(client, NULL, data, size, NULL, options, 1, NULL, out_result);
 }

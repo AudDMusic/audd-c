@@ -515,6 +515,7 @@ int audd_retry_do(audd_client_t *client,
     int max_attempts = client->options.max_attempts > 0 ? client->options.max_attempts : 3;
     long backoff_ms = client->options.backoff_ms > 0 ? client->options.backoff_ms : 500;
 
+    audd_client_clear_error(client);
     for (int attempt_n = 1; attempt_n <= max_attempts; ++attempt_n) {
         if (audd_client_is_closed(client)) {
             audd_client_set_error(client, "audd: client closed", 0);

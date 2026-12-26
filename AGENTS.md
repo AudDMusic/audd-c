@@ -6,7 +6,7 @@ This repository is the official C SDK for the AudD music recognition API: a C99 
 
 - `include/audd.h`: the whole public API; `include/audd_version.h`: `AUDD_VERSION`
 - `src/audd_*.c`: the implementation (`audd_client.c`, `audd_recognition.c`, `audd_enterprise.c`, `audd_streams.c`, `audd_longpoll.c`, `audd_custom_catalog.c`, `audd_http.c`, `audd_json.c`, `audd_error.c`, `audd_alloc.c`, ...); `src/audd_internal.h`: internal declarations; `src/audd_platform.c`: what differs between POSIX systems and Windows (locks, waiting, opening files)
-- `vendor/cJSON/`: the vendored JSON parser
+- `vendor/cJSON/`: the vendored JSON parser. `audd_names.h` gives its functions names of their own, so that a program can link another cJSON next to the SDK; `cJSON.h` has one added line that includes it. When you update cJSON, keep that line and add the new functions to `audd_names.h`
 - `tests/`: Unity tests (`tests/vendor/unity/`), HTTP served by `tests/mock_http_server.h`, data in `tests/fixtures/`; `tests/test_platform.h`: sockets, threads and files for the tests, also on Windows; `tests/consumer/`: a project that uses the SDK as the README describes it
 - `examples/`: example programs (built with `-DAUDD_BUILD_EXAMPLES=ON`)
 - `CMakeLists.txt`: options `AUDD_BUILD_TESTS`, `AUDD_BUILD_EXAMPLES` (both OFF by default), `AUDD_BUILD_SHARED`, `AUDD_BUILD_STATIC`; `audd.pc.in`: the pkg-config template
@@ -24,6 +24,14 @@ Build and test (gcc on Ubuntu; on macOS CI uses the system's libcurl; on Windows
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAUDD_BUILD_EXAMPLES=ON -DAUDD_BUILD_TESTS=ON
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+The tests under the address and undefined-behavior sanitizers (a separate CI job):
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" -DAUDD_BUILD_TESTS=ON
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
@@ -47,8 +55,9 @@ cmake --build build -j
 - Parsing never fails on a missing or wrong-typed field: a convertible scalar is coerced, anything else degrades to the caller's default (`NULL` for strings, `-1.0` for unknown offsets). Errors come only from `status: error` responses, undecodable JSON, transport failures and invalid caller input. `tests/test_scalar_coercion.c` covers this; extend it when you add a field.
 - `audd_recognize` returns `AUDD_OK` with a `NULL` result when the request succeeded and no song matched.
 - Every object the API hands out has a matching `audd_*_free`; coerced strings follow the same ownership rules as native ones. Allocate with `audd_malloc` / `audd_realloc` / `audd_free` (`src/audd_alloc.c`), never raw `malloc`, so a caller's `audd_set_allocator` covers every allocation.
-- Public symbols keep the `audd_` prefix (`AUDD_` for macros and enum values). In prose and comments the brand is `AudD`, never `Audd`.
+- Every global name in the static library begins with `audd_`, the vendored parser's too (a CI step checks it); macros and enum values begin with `AUDD_`. In prose and comments the brand is `AudD`, never `Audd`.
 - Fields outside the typed surface stay reachable through the `*_extra(obj, "key")` accessors; `extra_parameters` on the options structs sends form fields the typed options don't cover.
+- Every call that returns an error, except for a `client` that is `NULL`, leaves its message with the client: `audd_client_fail`, `AUDD_FAIL_NULL`, `AUDD_FAIL_MEMORY` (`src/audd_internal.h`). `tests/test_argument_errors.c` covers wrong arguments; extend it when you add a function.
 - Recognition is retried only when no connection could be made and after a 5xx, and custom catalog uploads are never retried automatically.
 - README.md is the full reference. Update it when the public API changes.
 - The version is `AUDD_VERSION` in `include/audd_version.h` and `VERSION` in `CMakeLists.txt`; consumers pin release tags such as `v1.5.20`. Don't tag unless asked.

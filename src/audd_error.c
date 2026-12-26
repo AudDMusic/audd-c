@@ -73,66 +73,149 @@ const char *audd_error_string(audd_error_t err)
     return "audd: unknown error";
 }
 
+/* ------------------------------------------------------------------ *
+ * The last error of a client, for each thread that uses it.           *
+ * ------------------------------------------------------------------ */
+
+/* If more threads than this use one client, the one whose last call is the
+ * longest ago makes room for a new one. */
+#define MAX_THREAD_ERRORS 256
+
+/* This thread's own, or NULL. With the lock held. */
+static audd_thread_error_t *find_own(audd_client_t *client)
+{
+    const audd_thread_t self = audd_thread_self();
+    for (audd_thread_error_t *e = &client->errors; e != NULL; e = e->next) {
+        if (e->used != 0 && audd_thread_equal(e->thread, self)) return e;
+    }
+    return NULL;
+}
+
+/* A new one for this thread. Never NULL: without memory, too, there's one that
+ * can be reused. With the lock held. */
+static audd_thread_error_t *add_own(audd_client_t *client)
+{
+    audd_thread_error_t *e = NULL;
+    if (client->errors.used == 0) {
+        e = &client->errors;
+        client->nerrors = 1;
+    } else if (client->nerrors < MAX_THREAD_ERRORS) {
+        e = (audd_thread_error_t *)audd_malloc(sizeof(*e));
+        if (e != NULL) {
+            e->next = client->errors.next;
+            client->errors.next = e;
+            client->nerrors++;
+        }
+    }
+    if (e == NULL) {
+        e = &client->errors;
+        for (audd_thread_error_t *other = e->next; other != NULL; other = other->next) {
+            if (other->used < e->used) e = other;
+        }
+    }
+    e->thread = audd_thread_self();
+    e->failed = 0;
+    e->code = 0;
+    e->message[0] = '\0';
+    e->request_id[0] = '\0';
+    return e;
+}
+
+/* This thread's own, to be written by its call. With the lock held. */
+static audd_thread_error_t *own(audd_client_t *client)
+{
+    audd_thread_error_t *e = find_own(client);
+    if (e == NULL) e = add_own(client);
+    e->used = ++client->ncalls;
+    client->latest_error = e;
+    return e;
+}
+
+/* What the getters return: the error of this thread's last call if it failed,
+ * and otherwise whatever the client's latest call, in any thread, has left.
+ * NULL before the first call. With the lock held. */
+static const audd_thread_error_t *last(audd_client_t *client)
+{
+    const audd_thread_error_t *e = find_own(client);
+    return e != NULL && e->failed ? e : client->latest_error;
+}
+
+/* Copies a UTF-8 text, or as many whole letters of it as there's room for. */
+static void copy_text(char *to, size_t room, const char *text)
+{
+    size_t n = text != NULL ? strlen(text) : 0;
+    if (n >= room) {
+        n = room - 1;
+        while (n > 0 && ((unsigned char)text[n] & 0xC0) == 0x80) --n;
+    }
+    if (n > 0) memmove(to, text, n);
+    to[n] = '\0';
+}
+
 void audd_client_set_error(audd_client_t *client, const char *message, int api_code)
 {
     if (client == NULL) return;
-    char *dup = (message != NULL) ? audd_strdup(message) : NULL;
     audd_mutex_lock(&client->lock);
-    char *old = client->last_error_message;
-    client->last_error_message = dup;
-    client->last_error_code = api_code;
+    audd_thread_error_t *e = own(client);
+    e->failed = 1;
+    e->code = api_code;
+    copy_text(e->message, sizeof(e->message), message);
     audd_mutex_unlock(&client->lock);
-    audd_free(old);
 }
 
 void audd_client_set_request_id(audd_client_t *client, const char *rid)
 {
     if (client == NULL) return;
-    char *dup = (rid != NULL) ? audd_strdup(rid) : NULL;
     audd_mutex_lock(&client->lock);
-    char *old = client->last_request_id;
-    client->last_request_id = dup;
+    audd_thread_error_t *e = own(client);
+    copy_text(e->request_id, sizeof(e->request_id), rid);
     audd_mutex_unlock(&client->lock);
-    audd_free(old);
 }
 
 void audd_client_clear_error(audd_client_t *client)
 {
     if (client == NULL) return;
     audd_mutex_lock(&client->lock);
-    char *old = client->last_error_message;
-    client->last_error_message = NULL;
-    client->last_error_code = 0;
+    audd_thread_error_t *e = own(client);
+    e->failed = 0;
+    e->code = 0;
+    e->message[0] = '\0';
     audd_mutex_unlock(&client->lock);
-    audd_free(old);
+}
+
+audd_error_t audd_client_fail(audd_client_t *client, audd_error_t error, const char *message)
+{
+    audd_client_set_error(client, message, 0);
+    return error;
 }
 
 const char *audd_last_error_message(const audd_client_t *client)
 {
-    if (client == NULL) return "";
     audd_client_t *c = (audd_client_t *)client;
+    if (c == NULL) return "";
     audd_mutex_lock(&c->lock);
-    const char *msg = c->last_error_message ? c->last_error_message : "";
+    const audd_thread_error_t *e = last(c);
     audd_mutex_unlock(&c->lock);
-    return msg;
+    return e != NULL ? e->message : "";
 }
 
 int audd_last_error_code(const audd_client_t *client)
 {
-    if (client == NULL) return 0;
     audd_client_t *c = (audd_client_t *)client;
+    if (c == NULL) return 0;
     audd_mutex_lock(&c->lock);
-    int code = c->last_error_code;
+    const audd_thread_error_t *e = last(c);
+    int code = e != NULL ? e->code : 0;
     audd_mutex_unlock(&c->lock);
     return code;
 }
 
 const char *audd_last_request_id(const audd_client_t *client)
 {
-    if (client == NULL) return "";
     audd_client_t *c = (audd_client_t *)client;
+    if (c == NULL) return "";
     audd_mutex_lock(&c->lock);
-    const char *rid = c->last_request_id ? c->last_request_id : "";
+    const audd_thread_error_t *e = last(c);
     audd_mutex_unlock(&c->lock);
-    return rid;
+    return e != NULL ? e->request_id : "";
 }

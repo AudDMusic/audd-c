@@ -26,6 +26,9 @@ set(AUDD_TEST_FILES
     test_recognize_http.c
     test_client_close.c
     test_files.c
+    test_last_error.c
+    test_argument_errors.c
+    test_own_cjson.c
 )
 
 foreach(t ${AUDD_TEST_FILES})

@@ -464,9 +464,10 @@ audd_error_t audd_longpoll_run_with_handle(audd_longpoll_t *handle,
                                            const audd_longpoll_options_t *options,
                                            const audd_longpoll_callbacks_t *callbacks)
 {
-    if (handle == NULL || client == NULL || category == NULL || callbacks == NULL) {
-        return AUDD_ERR_INVALID_ARGUMENT;
-    }
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (handle == NULL) return AUDD_FAIL_NULL(client, "handle");
+    if (category == NULL) return AUDD_FAIL_NULL(client, "category");
+    if (callbacks == NULL) return AUDD_FAIL_NULL(client, "callbacks");
     return run_loop(handle, client, category, options, callbacks);
 }
 
@@ -476,9 +477,9 @@ audd_error_t audd_longpoll_run_by_radio_id_with_handle(audd_longpoll_t *handle,
                                                        const audd_longpoll_options_t *options,
                                                        const audd_longpoll_callbacks_t *callbacks)
 {
-    if (handle == NULL || client == NULL || callbacks == NULL) {
-        return AUDD_ERR_INVALID_ARGUMENT;
-    }
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (handle == NULL) return AUDD_FAIL_NULL(client, "handle");
+    if (callbacks == NULL) return AUDD_FAIL_NULL(client, "callbacks");
     char category[10];
     audd_error_t e = audd_streams_derive_longpoll_category(client, radio_id, category);
     if (e != AUDD_OK) {
@@ -495,9 +496,9 @@ audd_error_t audd_longpoll_run(audd_client_t *client,
                                const audd_longpoll_callbacks_t *callbacks,
                                audd_longpoll_t **out_handle)
 {
-    if (client == NULL || category == NULL || callbacks == NULL) {
-        return AUDD_ERR_INVALID_ARGUMENT;
-    }
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (category == NULL) return AUDD_FAIL_NULL(client, "category");
+    if (callbacks == NULL) return AUDD_FAIL_NULL(client, "callbacks");
     audd_longpoll_t *handle = audd_longpoll_new();
     if (handle == NULL) {
         return fail(client, callbacks, AUDD_ERR_OUT_OF_MEMORY, "audd: out of memory", 0);
@@ -515,9 +516,8 @@ audd_error_t audd_longpoll_run_by_radio_id(audd_client_t *client,
                                             const audd_longpoll_callbacks_t *callbacks,
                                             audd_longpoll_t **out_handle)
 {
-    if (client == NULL || callbacks == NULL) {
-        return AUDD_ERR_INVALID_ARGUMENT;
-    }
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (callbacks == NULL) return AUDD_FAIL_NULL(client, "callbacks");
     char category[10];
     audd_error_t e = audd_streams_derive_longpoll_category(client, radio_id, category);
     if (e != AUDD_OK) {

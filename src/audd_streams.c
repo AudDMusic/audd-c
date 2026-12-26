@@ -34,7 +34,10 @@ static int streams_attempt(audd_client_t *client,
 {
     streams_post_ctx_t *ctx = (streams_post_ctx_t *)ud;
     char *url = audd_aprintf("%s%s", audd_client_api_base(client), ctx->path);
-    if (url == NULL) return -1;
+    if (url == NULL) {
+        audd_client_set_error(client, "audd: out of memory", 0);
+        return -1;
+    }
     audd_http_form_t form = {0};
     form.fields = ctx->fields;
     int rc = audd_http_post(client, url, &form,
@@ -82,7 +85,8 @@ audd_error_t audd_streams_set_callback_url(audd_client_t *client,
                                              const char *url,
                                              const audd_streams_set_callback_url_options_t *options)
 {
-    if (client == NULL || url == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (url == NULL) return AUDD_FAIL_NULL(client, "url");
     char *final_url = NULL;
     audd_error_t e = audd_url_append_return(url,
         options ? options->return_metadata : NULL, &final_url);
@@ -91,8 +95,9 @@ audd_error_t audd_streams_set_callback_url(audd_client_t *client,
             audd_client_set_error(client,
                 "audd: callback URL already contains a `return` query parameter; "
                 "pass return_metadata=NULL or remove the parameter from the URL", 0);
+            return e;
         }
-        return e;
+        return AUDD_FAIL_MEMORY(client);
     }
     /* extras first; typed params (url) win on collision via later writes */
     size_t extras_pairs = 0;
@@ -102,7 +107,7 @@ audd_error_t audd_streams_set_callback_url(audd_client_t *client,
     }
     const size_t total = extras_pairs * 2 + 3; /* + "url", final_url, NULL */
     const char **fields = (const char **)audd_malloc(total * sizeof(*fields));
-    if (fields == NULL) { audd_free(final_url); return AUDD_ERR_OUT_OF_MEMORY; }
+    if (fields == NULL) { audd_free(final_url); return AUDD_FAIL_MEMORY(client); }
     size_t f = 0;
     if (extras) {
         for (size_t i = 0; extras[i] != NULL && extras[i + 1] != NULL; i += 2) {
@@ -124,7 +129,8 @@ audd_error_t audd_streams_get_callback_url_ex(audd_client_t *client,
                                               int *out_code)
 {
     if (out_code) *out_code = 0;
-    if (client == NULL || out_url == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (out_url == NULL) return AUDD_FAIL_NULL(client, "out_url");
     *out_url = NULL;
     cJSON *result = NULL;
     const char *fields[] = { NULL };
@@ -166,7 +172,9 @@ static const int kStreamLimitOnAddCode = 902;
 
 audd_error_t audd_streams_add(audd_client_t *client, const audd_add_stream_request_t *req)
 {
-    if (client == NULL || req == NULL || req->url == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (req == NULL) return AUDD_FAIL_NULL(client, "req");
+    if (req->url == NULL) return AUDD_FAIL_NULL(client, "url");
     char rid_buf[16];
     snprintf(rid_buf, sizeof(rid_buf), "%d", req->radio_id);
     size_t extras_pairs = 0;
@@ -175,7 +183,7 @@ audd_error_t audd_streams_add(audd_client_t *client, const audd_add_stream_reque
     }
     const size_t total = extras_pairs * 2 + 7; /* url+rid+callbacks (6) + NULL */
     const char **fields = (const char **)audd_malloc(total * sizeof(*fields));
-    if (fields == NULL) return AUDD_ERR_OUT_OF_MEMORY;
+    if (fields == NULL) return AUDD_FAIL_MEMORY(client);
     size_t f = 0;
     if (req->extra_parameters) {
         for (size_t i = 0; req->extra_parameters[i] != NULL && req->extra_parameters[i + 1] != NULL; i += 2) {
@@ -198,7 +206,8 @@ audd_error_t audd_streams_add(audd_client_t *client, const audd_add_stream_reque
 
 audd_error_t audd_streams_set_url(audd_client_t *client, int radio_id, const char *url)
 {
-    if (client == NULL || url == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (url == NULL) return AUDD_FAIL_NULL(client, "url");
     char rid_buf[16]; snprintf(rid_buf, sizeof(rid_buf), "%d", radio_id);
     const char *fields[] = { "radio_id", rid_buf, "url", url, NULL };
     return streams_post(client, "/setStreamUrl/", fields, AUDD_RETRY_MUTATING, NULL, NULL);
@@ -214,7 +223,8 @@ audd_error_t audd_streams_delete(audd_client_t *client, int radio_id)
 
 audd_error_t audd_streams_list(audd_client_t *client, audd_stream_list_t **out_list)
 {
-    if (client == NULL || out_list == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (out_list == NULL) return AUDD_FAIL_NULL(client, "out_list");
     *out_list = NULL;
     cJSON *result = NULL;
     const char *fields[] = { NULL };
@@ -223,7 +233,7 @@ audd_error_t audd_streams_list(audd_client_t *client, audd_stream_list_t **out_l
     audd_stream_list_t *list = (audd_stream_list_t *)audd_malloc(sizeof(*list));
     if (list == NULL) {
         if (result) cJSON_Delete(result);
-        return AUDD_ERR_OUT_OF_MEMORY;
+        return AUDD_FAIL_MEMORY(client);
     }
     memset(list, 0, sizeof(*list));
     if (result != NULL && cJSON_IsArray(result)) {
@@ -233,7 +243,7 @@ audd_error_t audd_streams_list(audd_client_t *client, audd_stream_list_t **out_l
             if (list->items == NULL) {
                 audd_free(list);
                 if (result) cJSON_Delete(result);
-                return AUDD_ERR_OUT_OF_MEMORY;
+                return AUDD_FAIL_MEMORY(client);
             }
             memset(list->items, 0, (size_t)n * sizeof(*list->items));
             for (int i = 0; i < n; ++i) {
@@ -303,9 +313,11 @@ audd_error_t audd_streams_derive_longpoll_category(const audd_client_t *client,
                                                      int radio_id,
                                                      char *out_category)
 {
+    audd_client_t *c = (audd_client_t *)client;
     if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
-    char *token = audd_client_copy_api_token((audd_client_t *)client);
-    if (token == NULL) return AUDD_ERR_AUTHENTICATION;
+    if (out_category == NULL) return AUDD_FAIL_NULL(c, "out_category");
+    char *token = audd_client_copy_api_token(c);
+    if (token == NULL) return audd_client_fail(c, AUDD_ERR_AUTHENTICATION, "audd: the client has no API token");
     audd_error_t e = audd_derive_longpoll_category(token, radio_id, out_category);
     audd_free(token);
     return e;

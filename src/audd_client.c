@@ -136,8 +136,11 @@ void audd_client_free(audd_client_t *client)
     audd_free(client->user_agent);
     audd_free(client->ca_bundle_path);
     audd_free(client->api_base);
-    audd_free(client->last_error_message);
-    audd_free(client->last_request_id);
+    while (client->errors.next != NULL) {
+        audd_thread_error_t *e = client->errors.next;
+        client->errors.next = e->next;
+        audd_free(e);
+    }
     audd_mutex_destroy(&client->lock);
     audd_free(client);
 }
@@ -153,11 +156,12 @@ void audd_client_set_on_deprecation(audd_client_t *client,
 
 audd_error_t audd_client_set_api_token(audd_client_t *client, const char *new_token)
 {
-    if (client == NULL || new_token == NULL || new_token[0] == '\0') {
-        return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (new_token == NULL || new_token[0] == '\0') {
+        return audd_client_fail(client, AUDD_ERR_INVALID_ARGUMENT, "audd: new_token must not be NULL or empty");
     }
     char *dup = audd_strdup(new_token);
-    if (dup == NULL) return AUDD_ERR_OUT_OF_MEMORY;
+    if (dup == NULL) return AUDD_FAIL_MEMORY(client);
     audd_mutex_lock(&client->lock);
     char *old = client->api_token;
     client->api_token = dup;

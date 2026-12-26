@@ -38,7 +38,10 @@ static int adv_attempt(audd_client_t *client,
 {
     adv_ctx_t *ctx = (adv_ctx_t *)ud;
     char *url = audd_aprintf("https://api.audd.io/%s/", ctx->method);
-    if (url == NULL) return -1;
+    if (url == NULL) {
+        audd_client_set_error(client, "audd: out of memory", 0);
+        return -1;
+    }
     audd_http_form_t form = {0};
     form.fields = ctx->kv;
     int rc = audd_http_post(client, url, &form,
@@ -52,7 +55,9 @@ audd_error_t audd_advanced_find_lyrics(audd_client_t *client,
                                         const char *query,
                                         audd_lyrics_list_t **out_results)
 {
-    if (client == NULL || query == NULL || out_results == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (query == NULL) return AUDD_FAIL_NULL(client, "query");
+    if (out_results == NULL) return AUDD_FAIL_NULL(client, "out_results");
     *out_results = NULL;
     const char *kv[] = { "q", query, NULL };
     adv_ctx_t ctx = { "findLyrics", kv };
@@ -63,7 +68,7 @@ audd_error_t audd_advanced_find_lyrics(audd_client_t *client,
     if (e != AUDD_OK) { audd_http_response_free(&resp); return e; }
 
     audd_lyrics_list_t *list = (audd_lyrics_list_t *)audd_malloc(sizeof(*list));
-    if (list == NULL) { audd_http_response_free(&resp); return AUDD_ERR_OUT_OF_MEMORY; }
+    if (list == NULL) { audd_http_response_free(&resp); return AUDD_FAIL_MEMORY(client); }
     memset(list, 0, sizeof(*list));
     cJSON *result = cJSON_GetObjectItemCaseSensitive(resp.json, "result");
     if (cJSON_IsArray(result)) {
@@ -73,7 +78,7 @@ audd_error_t audd_advanced_find_lyrics(audd_client_t *client,
             if (list->items == NULL) {
                 audd_free(list);
                 audd_http_response_free(&resp);
-                return AUDD_ERR_OUT_OF_MEMORY;
+                return AUDD_FAIL_MEMORY(client);
             }
             memset(list->items, 0, (size_t)n * sizeof(*list->items));
             for (int i = 0; i < n; ++i) {
@@ -135,7 +140,9 @@ audd_error_t audd_advanced_raw_request(audd_client_t *client,
                                         const char **params_kv,
                                         char **out_response)
 {
-    if (client == NULL || method == NULL || out_response == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (method == NULL) return AUDD_FAIL_NULL(client, "method");
+    if (out_response == NULL) return AUDD_FAIL_NULL(client, "out_response");
     *out_response = NULL;
     adv_ctx_t ctx = { method, params_kv };
     audd_http_response_t resp = {0};
@@ -145,7 +152,7 @@ audd_error_t audd_advanced_raw_request(audd_client_t *client,
     if (e != AUDD_OK) { audd_http_response_free(&resp); return e; }
     if (resp.body) {
         *out_response = audd_strndup(resp.body, resp.body_len);
-        if (*out_response == NULL) { audd_http_response_free(&resp); return AUDD_ERR_OUT_OF_MEMORY; }
+        if (*out_response == NULL) { audd_http_response_free(&resp); return AUDD_FAIL_MEMORY(client); }
     }
     audd_http_response_free(&resp);
     return AUDD_OK;

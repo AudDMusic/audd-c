@@ -44,11 +44,11 @@ static void *read_thread(void *arg)
     (void)arg;
     volatile size_t sink = 0;
     for (int i = 0; i < ITERS; ++i) {
-        /* Calling the accessors is data-race free. The error-message /
-         * request-id accessors return a BORROWED pointer that a concurrent
-         * writer may free (documented lifetime), so we don't dereference those
-         * here. The error code is returned by value and the token accessor
-         * returns an owned copy — both safe to use across concurrent writes. */
+        /* Calling the accessors is data-race free. This thread makes no call
+         * of its own, so the message and the request id are another thread's
+         * texts, which that thread is writing: we don't read them here
+         * (test_last_error.c covers a thread's own ones). The error code is
+         * returned by value and the token accessor returns an owned copy. */
         sink += (size_t)audd_last_error_code(g_client);
         (void)audd_last_error_message(g_client);
         (void)audd_last_request_id(g_client);

@@ -19,6 +19,9 @@ void audd_mutex_destroy(audd_mutex_t *m) { (void)m; }
 void audd_mutex_lock(audd_mutex_t *m) { AcquireSRWLockExclusive(m); }
 void audd_mutex_unlock(audd_mutex_t *m) { ReleaseSRWLockExclusive(m); }
 
+audd_thread_t audd_thread_self(void) { return GetCurrentThreadId(); }
+int audd_thread_equal(audd_thread_t a, audd_thread_t b) { return a == b; }
+
 static BOOL CALLBACK curl_init(PINIT_ONCE once, PVOID parameter, PVOID *context)
 {
     (void)once; (void)parameter; (void)context;
@@ -94,6 +97,9 @@ int  audd_mutex_init(audd_mutex_t *m) { return pthread_mutex_init(m, NULL); }
 void audd_mutex_destroy(audd_mutex_t *m) { pthread_mutex_destroy(m); }
 void audd_mutex_lock(audd_mutex_t *m) { pthread_mutex_lock(m); }
 void audd_mutex_unlock(audd_mutex_t *m) { pthread_mutex_unlock(m); }
+
+audd_thread_t audd_thread_self(void) { return pthread_self(); }
+int audd_thread_equal(audd_thread_t a, audd_thread_t b) { return pthread_equal(a, b) != 0; }
 
 static void curl_init(void) { curl_global_init(CURL_GLOBAL_DEFAULT); }
 

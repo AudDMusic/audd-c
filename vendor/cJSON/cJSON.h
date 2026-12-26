@@ -23,6 +23,8 @@
 #ifndef cJSON__h
 #define cJSON__h
 
+#include "audd_names.h" /* added for the SDK: the functions get names of their own */
+
 #ifdef __cplusplus
 extern "C"
 {

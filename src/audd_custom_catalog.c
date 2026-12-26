@@ -71,7 +71,8 @@ static audd_error_t cc_send(audd_client_t *client, cc_ctx_t *ctx)
 
 audd_error_t audd_custom_catalog_add(audd_client_t *client, int audio_id, const char *source)
 {
-    if (client == NULL || source == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (source == NULL) return AUDD_FAIL_NULL(client, "source");
     cc_ctx_t ctx = { audio_id, NULL, NULL, NULL, 0 };
     if (audd_url_is_http(source)) {
         ctx.url = source;
@@ -91,7 +92,9 @@ audd_error_t audd_custom_catalog_add(audd_client_t *client, int audio_id, const 
 audd_error_t audd_custom_catalog_add_bytes(audd_client_t *client, int audio_id,
                                             const void *data, size_t size)
 {
-    if (client == NULL || data == NULL || size == 0) return AUDD_ERR_INVALID_ARGUMENT;
+    if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
+    if (data == NULL) return AUDD_FAIL_NULL(client, "data");
+    if (size == 0) return audd_client_fail(client, AUDD_ERR_INVALID_ARGUMENT, "audd: size must not be 0");
     cc_ctx_t ctx = { audio_id, NULL, NULL, data, size };
     return cc_send(client, &ctx);
 }

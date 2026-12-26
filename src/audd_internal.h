@@ -182,6 +182,19 @@ int audd_retry_do(audd_client_t *client,
  * Client internals                                                    *
  * ------------------------------------------------------------------ */
 
+/* What the last call of one thread on a client has left. Only calls of this
+ * thread write here, and it's there until the client is freed: so a thread can
+ * read its texts while other threads use the client. */
+typedef struct audd_thread_error {
+    struct audd_thread_error *next;
+    audd_thread_t thread;
+    uint64_t      used;             /* the number of the thread's last call; 0: nobody's yet */
+    int           failed;           /* the last call failed */
+    int           code;             /* AudD numeric */
+    char          message[2048];
+    char          request_id[128];
+} audd_thread_error_t;
+
 struct audd_client {
     char *api_token;             /* heap, may be NULL — guarded by `lock` */
     audd_options_t options;      /* immutable after create */
@@ -193,12 +206,13 @@ struct audd_client {
     audd_on_deprecation_fn on_deprecation;
     void *on_deprecation_user_data;
 
-    /* last-error scratch state — guarded by `lock` */
-    char *last_error_message;    /* heap or NULL */
-    int   last_error_code;       /* AudD numeric */
-    char *last_request_id;       /* heap or NULL */
+    /* the last error, for each thread — the list is guarded by `lock` */
+    audd_thread_error_t  errors;       /* the first thread's; `next` leads to the others */
+    audd_thread_error_t *latest_error; /* the one written last, NULL before the first call */
+    int                  nerrors;
+    uint64_t             ncalls;
 
-    /* Guards api_token and the last-error/last-request-id fields so that
+    /* Guards api_token and the last errors so that
      * concurrent requests, token rotation, and getters on one client are
      * data-race free. */
     audd_mutex_t lock;
@@ -230,6 +244,14 @@ void audd_client_set_error(audd_client_t *client,
                            int api_code);
 void audd_client_set_request_id(audd_client_t *client, const char *rid);
 void audd_client_clear_error(audd_client_t *client);
+
+/* Records `message` as the last error and returns `error`: for a call that ends
+ * without an answer of the API. `client` may be NULL. */
+audd_error_t audd_client_fail(audd_client_t *client, audd_error_t error, const char *message);
+#define AUDD_FAIL_NULL(client, name) \
+    audd_client_fail((client), AUDD_ERR_INVALID_ARGUMENT, "audd: " name " must not be NULL")
+#define AUDD_FAIL_MEMORY(client) \
+    audd_client_fail((client), AUDD_ERR_OUT_OF_MEMORY, "audd: out of memory")
 
 /* Copy the current API token under the client lock. Returns a heap string
  * the caller frees with audd_free, or NULL if no token is set (or OOM).

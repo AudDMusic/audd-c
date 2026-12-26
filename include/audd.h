@@ -192,11 +192,10 @@ AUDD_API audd_options_t audd_options_default(void);
  * may be called from another thread while requests are in flight: each
  * request snapshots the token before building its body, so a rotation never
  * corrupts an in-flight request (it uses whichever token was current when it
- * started). The last-error / last-request-id state is likewise guarded; see
- * the accessor docs below for the exact returned-pointer lifetime. A call
- * running on one thread can be cancelled from another with
- * audd_client_close (every call on the client) or audd_longpoll_close (one
- * longpoll subscription).
+ * started). After a call that failed, each thread reads the error of its own
+ * call; see audd_last_error_message. A call running on one thread can be
+ * cancelled from another with audd_client_close (every call on the client) or
+ * audd_longpoll_close (one longpoll subscription).
  *
  * Returns NULL only on out-of-memory.
  */
@@ -250,24 +249,27 @@ AUDD_API void audd_client_set_on_deprecation(audd_client_t *client,
  *  thread. */
 AUDD_API const char *audd_client_api_token(const audd_client_t *client);
 
-/** Last error message from the most recent completed call on `client`.
- *  Never NULL; "" when no error. The returned pointer is BORROWED and valid
- *  only until the next call on the same client mutates the last-error state
- *  (any subsequent request, or a next error). Copy it (e.g. strdup) if you
- *  need to retain it. Calling this is data-race free, but do not dereference
- *  the returned pointer while another thread may be running a request or
- *  otherwise mutating this client's error state: snapshot the string on the
- *  same thread that produced the error, or copy under your own synchronization.
- *  audd_last_error_code (returned by value) is always safe. */
+/** Why the last call on `client` failed. Never NULL; "" when it didn't fail.
+ *
+ *  If this thread's own last call on `client` failed, it's the message of
+ *  that call, whatever other threads do with the client. Otherwise it's the
+ *  message of the client's most recent call, which can be another thread's:
+ *  so you can also read it in a thread that waited for the one that made the
+ *  call.
+ *
+ *  The returned pointer is BORROWED: the text stays until the next call of the
+ *  thread whose call failed, and it's freed with the client. Copy it (e.g.
+ *  strdup) if you need it longer. The client keeps the errors of the 256
+ *  threads that used it last. */
 AUDD_API const char *audd_last_error_message(const audd_client_t *client);
 
-/** AudD numeric error code from the most recent failed call (e.g. 901).
- *  0 when no error or when failure was SDK-local (not from the API). Returned
- *  by value; fully safe to call concurrently. */
+/** AudD numeric error code of the call that audd_last_error_message is about
+ *  (e.g. 901). 0 when no error or when failure was SDK-local (not from the
+ *  API). */
 AUDD_API int audd_last_error_code(const audd_client_t *client);
 
-/** X-Request-Id of the most recent response, if any. Borrowed; same lifetime
- *  and concurrency rules as audd_last_error_message. "" if none. */
+/** X-Request-Id of the last response to that call, if any. BORROWED, like the
+ *  text of audd_last_error_message. "" if none. */
 AUDD_API const char *audd_last_request_id(const audd_client_t *client);
 
 /* ---------------------------------------------------------------------- *
