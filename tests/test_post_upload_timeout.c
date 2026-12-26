@@ -1,11 +1,13 @@
-/* test_post_upload_timeout.c — post-upload timeouts must not be retried.
+/* test_post_upload_timeout.c — failures after the upload must not be retried.
  *
  * Uses a local TCP server: it reads the full multipart request body, then
  * never answers, so the client times out AFTER the upload completed. The
  * server may already have done (and billed) the metered work, so
  * audd_http_post must report body_was_uploaded=1 and the recognition retry
- * class must make exactly one attempt. A connect-refused failure, by
- * contrast, provably never sent the body and stays retryable. */
+ * class must make exactly one attempt. The same goes for an answer that
+ * isn't HTTP and for a redirect to a server that isn't there. A
+ * connect-refused failure, by contrast, provably never sent the body and
+ * stays retryable. */
 #include "audd.h"
 #include "audd_internal.h"
 #include "unity.h"
@@ -21,14 +23,15 @@ void tearDown(void) {}
 
 /* ------------------------------------------------------------------ *
  * Local server: accepts connections, reads the full HTTP request      *
- * (headers + Content-Length body bytes), then reads until the client  *
- * gives up and closes. Never sends a response.                        *
+ * (headers + Content-Length body bytes), and sends `answer`, or       *
+ * nothing if it's NULL: then it reads until the client gives up.      *
  * ------------------------------------------------------------------ */
 
 typedef struct {
     int          listen_fd;
     volatile int full_bodies_received; /* full request bodies consumed */
     volatile int stop;
+    const char  *answer;
 } server_t;
 
 /* Case-insensitive search for header `name` (include the trailing ':') in
@@ -102,10 +105,14 @@ static void *server_main(void *arg)
         }
         if (read_full_request(conn) == 0) {
             srv->full_bodies_received += 1;
-            /* Hang: send nothing; drain until the client times out and
-             * closes the connection. */
-            char sink[4096];
-            while (test_recv(conn, sink, sizeof(sink)) > 0) {}
+            if (srv->answer != NULL) {
+                (void)test_send(conn, srv->answer, strlen(srv->answer));
+            } else {
+                /* Hang: send nothing; drain until the client times out and
+                 * closes the connection. */
+                char sink[4096];
+                while (test_recv(conn, sink, sizeof(sink)) > 0) {}
+            }
         }
         test_close_socket(conn);
     }
@@ -181,14 +188,14 @@ static int post_attempt(audd_client_t *client,
     return rc;
 }
 
-/* Server fully receives the multipart body, then never answers within the
- * client timeout. The failure is post-upload, so the recognition retry class
- * must NOT re-send the upload: exactly one attempt, and the server saw the
- * body exactly once. */
-void test_timeout_after_upload_one_attempt(void)
+/* Server fully receives the multipart body, and then the request fails. The
+ * failure is post-upload, so the recognition retry class must NOT re-send the
+ * upload: exactly one attempt, and the server saw the body exactly once. */
+static void one_attempt_with(const char *answer)
 {
     int port = 0;
     server_t srv = {0};
+    srv.answer = answer;
     srv.listen_fd = listen_on_ephemeral_port(&port);
     pthread_t th;
     TEST_ASSERT_EQUAL_INT(0, pthread_create(&th, NULL, server_main, &srv));
@@ -201,11 +208,11 @@ void test_timeout_after_upload_one_attempt(void)
     audd_http_response_t resp = {0};
     int rc = audd_retry_do(c, AUDD_RETRY_RECOGNITION, post_attempt, &ctx, &resp);
 
-    TEST_ASSERT_EQUAL_INT_MESSAGE(-1, rc, "the timed-out attempt must fail");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(-1, rc, "the attempt must fail");
     TEST_ASSERT_EQUAL_INT_MESSAGE(1, ctx.last_body_uploaded,
-        "timeout after the body was uploaded must report body_was_uploaded=1");
+        "a failure after the body was uploaded must report body_was_uploaded=1");
     TEST_ASSERT_EQUAL_INT_MESSAGE(1, ctx.attempts,
-        "a post-upload timeout must not be retried; expected exactly 1 attempt");
+        "a failure after the upload must not be retried; expected exactly 1 attempt");
     TEST_ASSERT_EQUAL_INT_MESSAGE(1, srv.full_bodies_received,
         "the server must have seen the upload exactly once");
 
@@ -226,6 +233,26 @@ void test_timeout_after_upload_one_attempt(void)
     }
     pthread_join(th, NULL);
     test_close_socket(srv.listen_fd);
+}
+
+void test_timeout_after_upload_one_attempt(void)
+{
+    one_attempt_with(NULL);
+}
+
+void test_answer_that_is_not_http_one_attempt(void)
+{
+    one_attempt_with("hello\r\n");
+}
+
+/* The file is at the first server already when the second one refuses the
+ * connection. */
+void test_redirect_to_nowhere_one_attempt(void)
+{
+    one_attempt_with("HTTP/1.1 307 Temporary Redirect\r\n"
+                     "Location: http://127.0.0.1:9/\r\n"
+                     "Content-Length: 0\r\n"
+                     "Connection: close\r\n\r\n");
 }
 
 /* Connect refused: the body was never sent, so the failure is pre-upload and
@@ -260,6 +287,8 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_timeout_after_upload_one_attempt);
+    RUN_TEST(test_answer_that_is_not_http_one_attempt);
+    RUN_TEST(test_redirect_to_nowhere_one_attempt);
     RUN_TEST(test_connect_refused_pre_upload_and_retried);
     return UNITY_END();
 }

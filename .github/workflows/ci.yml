@@ -62,16 +62,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: |
-          brew install curl cmake
       - name: Configure
         run: |
           cmake -S . -B build \
               -DCMAKE_BUILD_TYPE=Release \
               -DAUDD_BUILD_EXAMPLES=ON \
-              -DAUDD_BUILD_TESTS=ON \
-              -DCMAKE_PREFIX_PATH="$(brew --prefix curl)"
+              -DAUDD_BUILD_TESTS=ON
       - name: Build
         run: cmake --build build -j
       - name: Test

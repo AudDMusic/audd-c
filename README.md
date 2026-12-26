@@ -17,8 +17,8 @@ optional Unity for tests) is vendored under `vendor/`.
 # Debian / Ubuntu
 sudo apt-get install libcurl4-openssl-dev cmake
 
-# macOS
-brew install curl cmake
+# macOS (libcurl is there already)
+brew install cmake
 ```
 
 Drop the SDK into your CMake project via `FetchContent`:

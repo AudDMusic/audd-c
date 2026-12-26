@@ -193,38 +193,15 @@ static int attach_file(curl_mimepart *part, const char *path)
 }
 #endif
 
-int audd_failure_is_pre_upload(int curl_code,
-                               long long uploaded_body_bytes,
-                               long http_status)
+int audd_failure_is_pre_upload(long long uploaded_body_bytes, long http_status)
 {
-    switch ((CURLcode)curl_code) {
-    /* These can only occur before the transfer starts — the request body
-     * was never sent, so a retry cannot double-submit metered work. */
-    case CURLE_UNSUPPORTED_PROTOCOL:
-    case CURLE_URL_MALFORMAT:
-    case CURLE_COULDNT_RESOLVE_PROXY:
-    case CURLE_COULDNT_RESOLVE_HOST:
-    case CURLE_COULDNT_CONNECT:
-    case CURLE_SSL_CONNECT_ERROR:
-    case CURLE_PEER_FAILED_VERIFICATION:
-    case CURLE_SSL_CIPHER:
-    case CURLE_SSL_CACERT_BADFILE:
-    case CURLE_INTERFACE_FAILED:
-        return 1;
-    default:
-        /* Ambiguous codes — CURLE_OPERATION_TIMEDOUT in particular can fire
-         * either while connecting or while waiting for the response after a
-         * completed upload. Classify as pre-upload only when the probes
-         * prove nothing was sent: zero request-body bytes handed to the
-         * transport and no HTTP status line received. */
-        return uploaded_body_bytes == 0 && http_status == 0;
-    }
+    return uploaded_body_bytes == 0 && http_status == 0;
 }
 
 /* Probe the easy handle after a failed curl_easy_perform and classify the
  * failure via audd_failure_is_pre_upload. `status` is the already-fetched
  * CURLINFO_RESPONSE_CODE. */
-static int perform_failed_before_upload(CURL *eh, CURLcode rc, long status)
+static int perform_failed_before_upload(CURL *eh, long status)
 {
     long long uploaded = 0;
 #if LIBCURL_VERSION_NUM >= 0x073700 /* 7.55.0: CURLINFO_SIZE_UPLOAD_T */
@@ -238,7 +215,7 @@ static int perform_failed_before_upload(CURL *eh, CURLcode rc, long status)
         uploaded = (long long)uploaded_d;
     }
 #endif
-    return audd_failure_is_pre_upload((int)rc, uploaded, status);
+    return audd_failure_is_pre_upload(uploaded, status);
 }
 
 int audd_http_post(audd_client_t *client,
@@ -330,7 +307,7 @@ int audd_http_post(audd_client_t *client,
 
     if (rc != CURLE_OK) {
         if (body_was_uploaded) {
-            *body_was_uploaded = perform_failed_before_upload(eh, rc, status) ? 0 : 1;
+            *body_was_uploaded = perform_failed_before_upload(eh, status) ? 0 : 1;
         }
         char *msg = transfer_error_message(&cancel, rc);
         audd_client_set_error(client, msg ? msg : "connection error", 0);

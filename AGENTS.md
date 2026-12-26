@@ -20,7 +20,7 @@ sudo apt-get update
 sudo apt-get install -y libcurl4-openssl-dev cmake
 ```
 
-Build and test (gcc on Ubuntu; on macOS CI uses `brew install curl cmake` and adds `-DCMAKE_PREFIX_PATH="$(brew --prefix curl)"`; on Windows it uses `vcpkg install curl` and adds `-DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake`):
+Build and test (gcc on Ubuntu; on macOS CI uses the system's libcurl; on Windows it uses `vcpkg install curl` and adds `-DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake`):
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAUDD_BUILD_EXAMPLES=ON -DAUDD_BUILD_TESTS=ON

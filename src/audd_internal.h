@@ -108,20 +108,15 @@ typedef enum {
  * body was sent, so retrying cannot re-submit work the server may have
  * already performed (and billed).
  *
- *   curl_code           — the CURLcode from curl_easy_perform (as int)
  *   uploaded_body_bytes — CURLINFO_SIZE_UPLOAD_T probe of the easy handle
  *   http_status         — CURLINFO_RESPONSE_CODE probe (0 = no status line)
  *
- * Codes that can only occur before the transfer starts (DNS, connect, TLS
- * handshake, malformed URL) are pre-upload regardless of the probes.
- * Ambiguous codes (timeouts, send/recv errors, aborted transfers) are
- * pre-upload only if zero body bytes were handed to the transport AND no
- * HTTP status line came back. Exposed (rather than kept file-local) so the
- * test suite can verify the classification table directly.
+ * Pre-upload means: zero body bytes were handed to the transport AND no HTTP
+ * status line came back. The CURLcode doesn't tell: libcurl reports an answer
+ * that isn't HTTP as CURLE_UNSUPPORTED_PROTOCOL, and after a redirect, even
+ * CURLE_COULDNT_CONNECT comes when the first server has the body already.
  */
-int audd_failure_is_pre_upload(int curl_code,
-                               long long uploaded_body_bytes,
-                               long http_status);
+int audd_failure_is_pre_upload(long long uploaded_body_bytes, long http_status);
 
 /*
  * Perform a POST with optional multipart form upload. `body_was_uploaded`
