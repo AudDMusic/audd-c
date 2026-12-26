@@ -51,7 +51,7 @@ cmake --build build -j
 - Fields outside the typed surface stay reachable through the `*_extra(obj, "key")` accessors; `extra_parameters` on the options structs sends form fields the typed options don't cover.
 - Recognition is retried only when no connection could be made and after a 5xx, and custom catalog uploads are never retried automatically.
 - README.md is the full reference. Update it when the public API changes.
-- The version is `AUDD_VERSION` in `include/audd_version.h` and `VERSION` in `CMakeLists.txt`; consumers pin release tags such as `v1.5.20`. Don't tag unless asked.
+- The version is `AUDD_VERSION` in `include/audd_version.h` and `VERSION` in `CMakeLists.txt`; consumers pin release tags such as `v1.6.0`. Don't tag unless asked.
 
 ## Using this SDK in another project
 
@@ -61,7 +61,7 @@ From the README (CMake):
 include(FetchContent)
 FetchContent_Declare(audd
     GIT_REPOSITORY https://github.com/AudDMusic/audd-c.git
-    GIT_TAG        v1.5.20
+    GIT_TAG        v1.6.0
 )
 FetchContent_MakeAvailable(audd)
 
