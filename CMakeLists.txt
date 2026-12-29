@@ -67,6 +67,7 @@ set(AUDD_SOURCES
     src/audd_enterprise.c
     src/audd_callback.c
     src/audd_streams.c
+    src/audd_history.c
     src/audd_longpoll.c
     src/audd_custom_catalog.c
     src/audd_advanced.c

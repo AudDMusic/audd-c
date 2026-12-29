@@ -23,8 +23,9 @@ struct audd_stream_list {
 /* ---------------- common: POST a stream-management request ---------------- */
 
 typedef struct {
-    const char *path;          /* e.g. "/setCallbackUrl/" */
+    const char *url;
     const char **fields;       /* NULL-terminated alternating key/value */
+    long timeout_seconds;
 } streams_post_ctx_t;
 
 static int streams_attempt(audd_client_t *client,
@@ -33,50 +34,59 @@ static int streams_attempt(audd_client_t *client,
                             void *ud)
 {
     streams_post_ctx_t *ctx = (streams_post_ctx_t *)ud;
-    char *url = audd_aprintf("%s%s", audd_client_api_base(client), ctx->path);
-    if (url == NULL) {
-        audd_client_set_error(client, "audd: out of memory", 0);
-        return -1;
-    }
     audd_http_form_t form = {0};
     form.fields = ctx->fields;
-    int rc = audd_http_post(client, url, &form,
-                             client->options.standard_timeout_seconds,
-                             resp, body_was_uploaded);
-    audd_free(url);
-    return rc;
+    return audd_http_post(client, ctx->url, &form, ctx->timeout_seconds,
+                          resp, body_was_uploaded);
 }
 
-/* out_code (may be NULL) receives the AudD numeric code of an API error,
- * 0 otherwise. */
-static audd_error_t streams_post(audd_client_t *client,
-                                  const char *path,
-                                  const char **fields,
-                                  audd_retry_class_t class,
-                                  cJSON **out_result,
-                                  int *out_code)
+long audd_streams_timeout(const char *path, long standard_timeout_seconds)
+{
+    long needed = 0;
+    /* The API gives up after 1 minute for plays and after 2 minutes for a report. */
+    if (strcmp(path, "/getStreamPlays/") == 0) needed = 90;
+    if (strcmp(path, "/getStreamReport/") == 0) needed = 150;
+    return needed > standard_timeout_seconds ? needed : standard_timeout_seconds;
+}
+
+audd_error_t audd_streams_send(audd_client_t *client,
+                               const char *path,
+                               const char **fields,
+                               audd_retry_class_t class,
+                               audd_http_response_t *resp)
+{
+    char *url = audd_aprintf("%s%s", audd_client_api_base(client), path);
+    if (url == NULL) return AUDD_FAIL_MEMORY(client);
+    streams_post_ctx_t ctx = {
+        url, fields, audd_streams_timeout(path, client->options.standard_timeout_seconds)
+    };
+    int rc = audd_retry_do(client, class, streams_attempt, &ctx, resp);
+    audd_free(url);
+    if (rc == 0) return AUDD_OK;
+    audd_http_response_free(resp);
+    return audd_transport_error(client);
+}
+
+audd_error_t audd_streams_post(audd_client_t *client,
+                               const char *path,
+                               const char **fields,
+                               audd_retry_class_t class,
+                               cJSON **out_result,
+                               int *out_code)
 {
     if (out_result) *out_result = NULL;
     if (out_code) *out_code = 0;
-    streams_post_ctx_t ctx = { path, fields };
     audd_http_response_t resp = {0};
-    int rc = audd_retry_do(client, class, streams_attempt, &ctx, &resp);
-    if (rc != 0) {
-        audd_http_response_free(&resp);
-        return audd_transport_error(client);
-    }
-    audd_error_t derr = audd_decode_or_raise(client, &resp, 0);
-    if (derr != AUDD_OK) {
+    audd_error_t e = audd_streams_send(client, path, fields, class, &resp);
+    if (e != AUDD_OK) return e;
+    e = audd_decode_or_raise(client, &resp, 0);
+    if (e != AUDD_OK) {
         if (out_code) *out_code = audd_response_error_code(resp.json);
-        audd_http_response_free(&resp);
-        return derr;
-    }
-    if (out_result) {
-        cJSON *result = cJSON_GetObjectItemCaseSensitive(resp.json, "result");
-        *out_result = result ? cJSON_Duplicate(result, 1) : NULL;
+    } else if (out_result) {
+        *out_result = cJSON_DetachItemFromObjectCaseSensitive(resp.json, "result");
     }
     audd_http_response_free(&resp);
-    return AUDD_OK;
+    return e;
 }
 
 /* ---------------- set callback url ---------------- */
@@ -118,7 +128,7 @@ audd_error_t audd_streams_set_callback_url(audd_client_t *client,
     fields[f++] = "url";
     fields[f++] = final_url;
     fields[f] = NULL;
-    e = streams_post(client, "/setCallbackUrl/", fields, AUDD_RETRY_MUTATING, NULL, NULL);
+    e = audd_streams_post(client, "/setCallbackUrl/", fields, AUDD_RETRY_MUTATING, NULL, NULL);
     audd_free((void *)fields);
     audd_free(final_url);
     return e;
@@ -135,8 +145,8 @@ audd_error_t audd_streams_get_callback_url_ex(audd_client_t *client,
     cJSON *result = NULL;
     const char *fields[] = { NULL };
     int code = 0;
-    audd_error_t e = streams_post(client, "/getCallbackUrl/", fields, AUDD_RETRY_READ,
-                                  &result, &code);
+    audd_error_t e = audd_streams_post(client, "/getCallbackUrl/", fields, AUDD_RETRY_READ,
+                                       &result, &code);
     if (out_code) *out_code = code;
     if (e != AUDD_OK) {
         if (code == AUDD_NO_CALLBACK_URL_CODE) {
@@ -198,7 +208,7 @@ audd_error_t audd_streams_add(audd_client_t *client, const audd_add_stream_reque
     }
     fields[f] = NULL;
     int code = 0;
-    audd_error_t e = streams_post(client, "/addStream/", fields, AUDD_RETRY_MUTATING, NULL, &code);
+    audd_error_t e = audd_streams_post(client, "/addStream/", fields, AUDD_RETRY_MUTATING, NULL, &code);
     audd_free((void *)fields);
     if (e != AUDD_OK && code == kStreamLimitOnAddCode) return AUDD_ERR_STREAM_LIMIT;
     return e;
@@ -210,7 +220,7 @@ audd_error_t audd_streams_set_url(audd_client_t *client, int radio_id, const cha
     if (url == NULL) return AUDD_FAIL_NULL(client, "url");
     char rid_buf[16]; snprintf(rid_buf, sizeof(rid_buf), "%d", radio_id);
     const char *fields[] = { "radio_id", rid_buf, "url", url, NULL };
-    return streams_post(client, "/setStreamUrl/", fields, AUDD_RETRY_MUTATING, NULL, NULL);
+    return audd_streams_post(client, "/setStreamUrl/", fields, AUDD_RETRY_MUTATING, NULL, NULL);
 }
 
 audd_error_t audd_streams_delete(audd_client_t *client, int radio_id)
@@ -218,7 +228,7 @@ audd_error_t audd_streams_delete(audd_client_t *client, int radio_id)
     if (client == NULL) return AUDD_ERR_INVALID_ARGUMENT;
     char rid_buf[16]; snprintf(rid_buf, sizeof(rid_buf), "%d", radio_id);
     const char *fields[] = { "radio_id", rid_buf, NULL };
-    return streams_post(client, "/deleteStream/", fields, AUDD_RETRY_MUTATING, NULL, NULL);
+    return audd_streams_post(client, "/deleteStream/", fields, AUDD_RETRY_MUTATING, NULL, NULL);
 }
 
 audd_error_t audd_streams_list(audd_client_t *client, audd_stream_list_t **out_list)
@@ -228,7 +238,7 @@ audd_error_t audd_streams_list(audd_client_t *client, audd_stream_list_t **out_l
     *out_list = NULL;
     cJSON *result = NULL;
     const char *fields[] = { NULL };
-    audd_error_t e = streams_post(client, "/getStreams/", fields, AUDD_RETRY_READ, &result, NULL);
+    audd_error_t e = audd_streams_post(client, "/getStreams/", fields, AUDD_RETRY_READ, &result, NULL);
     if (e != AUDD_OK) return e;
     audd_stream_list_t *list = (audd_stream_list_t *)audd_malloc(sizeof(*list));
     if (list == NULL) {

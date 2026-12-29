@@ -3,6 +3,7 @@
 #include "unity.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifndef _WIN32
 #include <pthread.h>
@@ -255,6 +256,46 @@ void test_nested_lists_with_a_small_stack(void)
     TEST_ASSERT_EQUAL(0, results[2]);
 }
 
+static int g_allocated, g_fail_at;
+
+static void *failing_malloc(size_t size) { return ++g_allocated == g_fail_at ? NULL : malloc(size); }
+
+/* Without memory for a part of it, there's no match, rather than one with something missing. */
+void test_every_allocation_for_a_match_can_fail(void)
+{
+    static const char body[] = "{\"result\":{\"radio_id\":7,\"timestamp\":\"t\",\"results\":["
+                               "{\"artist\":50,\"title\":\"T\",\"x\":[1]},{\"title\":\"U\"}]}}";
+    static const audd_allocator_t failing = { failing_malloc, free, NULL };
+    int out_of_memory = 0; /* times in a row, after the ones in which the JSON wasn't read */
+    audd_set_allocator(&failing);
+    for (int i = 1;; ++i) {
+        audd_stream_callback_match_t *m = NULL;
+        audd_stream_callback_notification_t *n = NULL;
+        g_allocated = 0;
+        g_fail_at = i;
+        const audd_error_t e = audd_parse_callback(body, sizeof(body) - 1, &m, &n, NULL);
+        g_fail_at = 0;
+        if (e != AUDD_OK) {
+            TEST_ASSERT_NULL(m);
+            out_of_memory = e == AUDD_ERR_OUT_OF_MEMORY ? out_of_memory + 1 : 0;
+            continue;
+        }
+        const audd_stream_callback_song_t *song = audd_stream_callback_match_get_song(m);
+        TEST_ASSERT_TRUE(g_allocated < i);
+        TEST_ASSERT_EQUAL_STRING("t", audd_stream_callback_match_get_timestamp(m));
+        TEST_ASSERT_EQUAL_STRING(body, audd_stream_callback_match_raw_response(m));
+        TEST_ASSERT_EQUAL_STRING("50", audd_stream_callback_song_get_artist(song));
+        TEST_ASSERT_EQUAL_STRING("T", audd_stream_callback_song_get_title(song));
+        TEST_ASSERT_EQUAL_STRING("[1]", audd_stream_callback_song_extra(song, "x"));
+        TEST_ASSERT_EQUAL_STRING("U", audd_stream_callback_song_get_title(
+            audd_stream_callback_match_get_alternative(m, 0)));
+        audd_stream_callback_match_free(m);
+        break;
+    }
+    audd_set_allocator(NULL);
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(8, out_of_memory);
+}
+
 void test_neither_result_nor_notification(void)
 {
     audd_stream_callback_match_t *m = NULL;
@@ -281,6 +322,7 @@ int main(void)
     RUN_TEST(test_notification_of_the_wrong_kind_never_hides_a_result);
     RUN_TEST(test_not_a_callback);
     RUN_TEST(test_nested_lists_with_a_small_stack);
+    RUN_TEST(test_every_allocation_for_a_match_can_fail);
     RUN_TEST(test_neither_result_nor_notification);
     return UNITY_END();
 }

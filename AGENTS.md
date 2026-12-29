@@ -5,7 +5,7 @@ This repository is the official C SDK for the AudD music recognition API: a C99 
 ## Layout
 
 - `include/audd.h`: the whole public API; `include/audd_version.h`: `AUDD_VERSION`
-- `src/audd_*.c`: the implementation (`audd_client.c`, `audd_recognition.c`, `audd_enterprise.c`, `audd_streams.c`, `audd_longpoll.c`, `audd_custom_catalog.c`, `audd_http.c`, `audd_json.c`, `audd_error.c`, `audd_alloc.c`, ...); `src/audd_internal.h`: internal declarations; `src/audd_platform.c`: what differs between POSIX systems and Windows (locks, waiting, opening files)
+- `src/audd_*.c`: the implementation (`audd_client.c`, `audd_recognition.c`, `audd_enterprise.c`, `audd_streams.c`, `audd_history.c` (stored plays and airplay reports), `audd_longpoll.c`, `audd_custom_catalog.c`, `audd_http.c`, `audd_json.c`, `audd_error.c`, `audd_alloc.c`, ...); `src/audd_internal.h`: internal declarations; `src/audd_platform.c`: what differs between POSIX systems and Windows (locks, waiting, opening files)
 - `vendor/cJSON/`: the vendored JSON parser. `audd_names.h` gives its functions names of their own, so that a program can link another cJSON next to the SDK; `cJSON.h` has one added line that includes it. When you update cJSON, keep that line and add the new functions to `audd_names.h`
 - `tests/`: Unity tests (`tests/vendor/unity/`), HTTP served by `tests/mock_http_server.h`, data in `tests/fixtures/`; `tests/test_platform.h`: sockets, threads and files for the tests, also on Windows; `tests/consumer/`: a project that uses the SDK as the README describes it
 - `examples/`: example programs (built with `-DAUDD_BUILD_EXAMPLES=ON`)

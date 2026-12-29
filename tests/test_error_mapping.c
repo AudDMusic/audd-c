@@ -31,6 +31,7 @@ void test_invalid_request(void)
     check(51, AUDD_ERR_INVALID_REQUEST);
     check(600, AUDD_ERR_INVALID_REQUEST);
     check(602, AUDD_ERR_INVALID_REQUEST);
+    check(612, AUDD_ERR_INVALID_REQUEST);
     check(701, AUDD_ERR_INVALID_REQUEST);
     check(906, AUDD_ERR_INVALID_REQUEST);
 }
@@ -44,6 +45,7 @@ void test_rate_and_stream(void)
 {
     check(610, AUDD_ERR_STREAM_LIMIT);
     check(611, AUDD_ERR_RATE_LIMIT);
+    check(613, AUDD_ERR_RATE_LIMIT);
 }
 void test_blocked(void)
 {

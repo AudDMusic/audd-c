@@ -29,6 +29,7 @@ set(AUDD_TEST_FILES
     test_last_error.c
     test_argument_errors.c
     test_own_cjson.c
+    test_stream_history.c
 )
 
 foreach(t ${AUDD_TEST_FILES})

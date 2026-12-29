@@ -216,6 +216,15 @@ const char *audd_json_get_string(const cJSON *obj, const char *key)
     return NULL;
 }
 
+const char *audd_json_get_text(const cJSON *obj, const char *key, int *failed)
+{
+    const char *text = audd_json_get_string(obj, key);
+    const cJSON *it = cJSON_GetObjectItemCaseSensitive(obj, key);
+    /* A number or a bool always has a text, if there's memory for it. */
+    if (text == NULL && (cJSON_IsNumber(it) || cJSON_IsBool(it))) *failed = 1;
+    return text;
+}
+
 int audd_json_get_int(const cJSON *obj, const char *key, int def)
 {
     int64_t v = audd_json_get_int64(obj, key, def);

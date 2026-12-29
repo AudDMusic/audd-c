@@ -90,6 +90,8 @@ typedef struct {
     char *body;          /* heap buffer (may be NULL when empty) */
     size_t body_len;
     char *request_id;    /* X-Request-Id (may be NULL) */
+    char  content_type[80];         /* "" without one */
+    char  content_disposition[300]; /* "" without one */
     cJSON *json;         /* parsed body, if any. NULL if non-JSON. */
 } audd_http_response_t;
 
@@ -177,6 +179,29 @@ int audd_retry_do(audd_client_t *client,
                   audd_attempt_fn attempt,
                   void *ud,
                   audd_http_response_t *resp);
+
+/* POST to a stream method, for example "/getStreams/". On AUDD_OK, `resp` has
+ * the answer, which can still be an error of the API; the caller frees it.
+ * `fields` is a NULL-terminated alternating key/value array. */
+audd_error_t audd_streams_send(audd_client_t *client,
+                               const char *path,
+                               const char **fields,
+                               audd_retry_class_t class,
+                               audd_http_response_t *resp);
+
+/* audd_streams_send for a method whose answer is JSON. The caller frees
+ * *out_result; it's NULL without a result. out_code gets the AudD numeric code
+ * of an API error, 0 otherwise. Both may be NULL. */
+audd_error_t audd_streams_post(audd_client_t *client,
+                               const char *path,
+                               const char **fields,
+                               audd_retry_class_t class,
+                               cJSON **out_result,
+                               int *out_code);
+
+/* How many seconds a request to a stream method may take: the client's
+ * standard_timeout_seconds, or more if the API itself takes longer. */
+long audd_streams_timeout(const char *path, long standard_timeout_seconds);
 
 /* ------------------------------------------------------------------ *
  * Client internals                                                    *
@@ -268,6 +293,9 @@ audd_error_t audd_sentinel_for_code(int code);
 
 /* Lookup helpers: return NULL if not present or wrong type. */
 const char *audd_json_get_string(const cJSON *obj, const char *key);
+/* audd_json_get_string that also sets *failed to 1 when there's no memory for
+ * the text of a number. */
+const char *audd_json_get_text(const cJSON *obj, const char *key, int *failed);
 int         audd_json_get_int(const cJSON *obj, const char *key, int def);
 int64_t     audd_json_get_int64(const cJSON *obj, const char *key, int64_t def);
 double      audd_json_get_double(const cJSON *obj, const char *key, double def);
@@ -371,6 +399,11 @@ audd_error_t audd_parse_callback_internal(const char *body,
                                           audd_stream_callback_match_t **out_match,
                                           audd_stream_callback_notification_t **out_notification,
                                           char **out_error);
+
+/* A match from `result`, an object with the fields of a callback's result. The
+ * songs move from it to the match, and so does `raw_response`, a heap string.
+ * NULL on out-of-memory, also when raw_response is NULL. */
+audd_stream_callback_match_t *audd_match_from_json(cJSON *result, char *raw_response);
 
 /* audd_streams_get_callback_url that also reports the AudD numeric code of
  * a failure (0 when none) without going through the client's shared

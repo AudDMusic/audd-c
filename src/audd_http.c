@@ -45,26 +45,41 @@ static size_t write_cb(char *ptr, size_t size, size_t nmemb, void *userdata)
     return total;
 }
 
+/* The value of a header line if it's the header `name`, for example
+ * "X-Request-Id:" (case-insensitive); NULL otherwise. */
+static const char *header_value(const char *line, size_t total, const char *name, size_t *len)
+{
+    const size_t klen = strlen(name);
+    if (total <= klen || audd_strncasecmp(line, name, klen) != 0) return NULL;
+    size_t start = klen;
+    while (start < total && (line[start] == ' ' || line[start] == '\t')) ++start;
+    size_t end = total;
+    while (end > start && (line[end-1] == '\r' || line[end-1] == '\n' ||
+                            line[end-1] == ' ' || line[end-1] == '\t')) --end;
+    *len = end - start;
+    return line + start;
+}
+
 static size_t header_cb(char *buffer, size_t size, size_t nitems, void *userdata)
 {
     size_t total = size * nitems;
-    char **out_request_id = (char **)userdata;
-    /* Look for "X-Request-Id: ..." (case-insensitive). */
-    static const char k[] = "X-Request-Id:";
-    const size_t klen = sizeof(k) - 1;
-    if (total > klen && audd_strncasecmp(buffer, k, klen) == 0) {
-        size_t start = klen;
-        while (start < total && (buffer[start] == ' ' || buffer[start] == '\t')) ++start;
-        size_t end = total;
-        while (end > start && (buffer[end-1] == '\r' || buffer[end-1] == '\n' ||
-                                buffer[end-1] == ' ' || buffer[end-1] == '\t')) --end;
-        if (end > start) {
-            char *rid = audd_strndup(buffer + start, end - start);
-            if (rid != NULL) {
-                audd_free(*out_request_id);
-                *out_request_id = rid;
-            }
+    audd_http_response_t *resp = (audd_http_response_t *)userdata;
+    size_t len = 0;
+    const char *value = header_value(buffer, total, "X-Request-Id:", &len);
+    if (value != NULL && len > 0) {
+        char *rid = audd_strndup(value, len);
+        if (rid != NULL) {
+            audd_free(resp->request_id);
+            resp->request_id = rid;
         }
+    }
+    value = header_value(buffer, total, "Content-Type:", &len);
+    if (value != NULL) {
+        snprintf(resp->content_type, sizeof(resp->content_type), "%.*s", (int)len, value);
+    }
+    value = header_value(buffer, total, "Content-Disposition:", &len);
+    if (value != NULL) {
+        snprintf(resp->content_disposition, sizeof(resp->content_disposition), "%.*s", (int)len, value);
     }
     return total;
 }
@@ -120,7 +135,7 @@ static int progress_cb(void *userdata, double dltotal, double dlnow,
 
 /* Configure common options on a curl handle. */
 static void apply_common_opts(audd_client_t *client, CURL *eh, long timeout_seconds,
-                              buf_t *body, char **request_id_out,
+                              buf_t *body, audd_http_response_t *resp,
                               cancel_ctx_t *cancel)
 {
     curl_easy_setopt(eh, CURLOPT_USERAGENT, user_agent_for(client));
@@ -131,7 +146,7 @@ static void apply_common_opts(audd_client_t *client, CURL *eh, long timeout_seco
     curl_easy_setopt(eh, CURLOPT_WRITEFUNCTION, write_cb);
     curl_easy_setopt(eh, CURLOPT_WRITEDATA, body);
     curl_easy_setopt(eh, CURLOPT_HEADERFUNCTION, header_cb);
-    curl_easy_setopt(eh, CURLOPT_HEADERDATA, request_id_out);
+    curl_easy_setopt(eh, CURLOPT_HEADERDATA, resp);
     if (client->ca_bundle_path != NULL) {
         curl_easy_setopt(eh, CURLOPT_CAINFO, client->ca_bundle_path);
     }
@@ -238,9 +253,8 @@ int audd_http_post(audd_client_t *client,
     }
 
     buf_t body = {0};
-    char *request_id = NULL;
     cancel_ctx_t cancel = { client, NULL };
-    apply_common_opts(client, eh, timeout_seconds, &body, &request_id, &cancel);
+    apply_common_opts(client, eh, timeout_seconds, &body, resp, &cancel);
     curl_easy_setopt(eh, CURLOPT_URL, url);
     curl_easy_setopt(eh, CURLOPT_POST, 1L);
 
@@ -295,7 +309,6 @@ int audd_http_post(audd_client_t *client,
         /* Without its file, the request would be one for an empty recording. */
         if (body_was_uploaded) *body_was_uploaded = 0;
         audd_client_set_error(client, "audd: the file can't be read", 0);
-        audd_free(request_id);
         curl_mime_free(mime);
         curl_easy_cleanup(eh);
         return -1;
@@ -313,7 +326,7 @@ int audd_http_post(audd_client_t *client,
         audd_client_set_error(client, msg ? msg : "connection error", 0);
         audd_free(msg);
         audd_realloc_free(body.data);
-        audd_free(request_id);
+        audd_http_response_free(resp);
         curl_mime_free(mime);
         curl_easy_cleanup(eh);
         return -1;
@@ -322,8 +335,7 @@ int audd_http_post(audd_client_t *client,
     resp->status = status;
     resp->body = body.data;
     resp->body_len = body.len;
-    resp->request_id = request_id;
-    audd_client_set_request_id(client, request_id);
+    audd_client_set_request_id(client, resp->request_id);
     try_parse_json(resp);
 
     curl_mime_free(mime);
@@ -423,9 +435,8 @@ int audd_http_get_ex(audd_client_t *client,
         return -1;
     }
     buf_t body = {0};
-    char *request_id = NULL;
     cancel_ctx_t cancel = { client, cancel_flag };
-    apply_common_opts(client, eh, timeout_seconds, &body, &request_id, &cancel);
+    apply_common_opts(client, eh, timeout_seconds, &body, resp, &cancel);
     curl_easy_setopt(eh, CURLOPT_URL, full_url);
     curl_easy_setopt(eh, CURLOPT_HTTPGET, 1L);
 
@@ -437,7 +448,7 @@ int audd_http_get_ex(audd_client_t *client,
         get_failed(client, msg ? msg : "audd: connection error", errbuf, errbuf_len);
         audd_free(msg);
         audd_realloc_free(body.data);
-        audd_free(request_id);
+        audd_http_response_free(resp);
         audd_free(full_url);
         curl_easy_cleanup(eh);
         return -1;
@@ -445,8 +456,7 @@ int audd_http_get_ex(audd_client_t *client,
     resp->status = status;
     resp->body = body.data;
     resp->body_len = body.len;
-    resp->request_id = request_id;
-    audd_client_set_request_id(client, request_id);
+    audd_client_set_request_id(client, resp->request_id);
     try_parse_json(resp);
 
     audd_free(full_url);

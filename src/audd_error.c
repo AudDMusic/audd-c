@@ -21,6 +21,7 @@ audd_error_t audd_sentinel_for_code(int code)
     case 600:
     case 601:
     case 602:
+    case 612:
     case 700:
     case 701:
     case 702:
@@ -33,6 +34,7 @@ audd_error_t audd_sentinel_for_code(int code)
     case 610:
         return AUDD_ERR_STREAM_LIMIT;
     case 611:
+    case 613:
         return AUDD_ERR_RATE_LIMIT;
     case 907:
         return AUDD_ERR_NOT_RELEASED;

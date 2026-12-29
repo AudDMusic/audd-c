@@ -24,6 +24,13 @@ typedef struct {
     const char *body;
 } mock_response_t;
 
+/* What only some responses need. */
+typedef struct {
+    const char *headers;  /* instead of the one for JSON; each ends with \r\n */
+    size_t      length;   /* of a body with zero bytes in it */
+    long        delay_ms; /* before the answer */
+} mock_more_t;
+
 typedef struct {
     int             listen_fd;
     int             port;
@@ -32,6 +39,7 @@ typedef struct {
     pthread_mutex_t mu;
 
     mock_response_t script[MOCK_MAX_SCRIPT];
+    mock_more_t     more[MOCK_MAX_SCRIPT];     /* more[i] belongs to script[i] */
     int             nscript;
     int             hold_after_script;
 
@@ -133,16 +141,21 @@ static void *mock_server_main(void *arg)
             test_close_socket(conn);
             continue;
         }
-        const mock_response_t *r =
-            &s->script[idx < s->nscript ? idx : (s->nscript > 0 ? s->nscript - 1 : 0)];
+        int at = idx < s->nscript ? idx : (s->nscript > 0 ? s->nscript - 1 : 0);
+        const mock_response_t *r = &s->script[at];
+        const mock_more_t *more = &s->more[at];
         const char *body = r->body ? r->body : "";
-        char hdr[256];
+        size_t length = more->length ? more->length : strlen(body);
+        char hdr[512];
         int hl = snprintf(hdr, sizeof(hdr),
-                          "HTTP/1.1 %d X\r\nContent-Type: application/json\r\n"
+                          "HTTP/1.1 %d X\r\n%s"
                           "Content-Length: %zu\r\nConnection: close\r\n\r\n",
-                          r->status ? r->status : 200, strlen(body));
+                          r->status ? r->status : 200,
+                          more->headers ? more->headers : "Content-Type: application/json\r\n",
+                          length);
+        for (long ms = 0; ms < more->delay_ms && !s->stop; ms += 10) test_sleep_ms(10);
         mock_write_all(conn, hdr, (size_t)hl);
-        mock_write_all(conn, body, strlen(body));
+        mock_write_all(conn, body, length);
         test_close_socket(conn);
     }
     return NULL;

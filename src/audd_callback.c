@@ -54,23 +54,30 @@ static size_t count_songs(const cJSON *results)
     return n;
 }
 
-static void parse_song(audd_stream_callback_song_t *out, const cJSON *o)
+/* obj[key] as a heap string, NULL without one. Sets *failed to 1 when there's
+ * no memory for it. */
+static char *copy_text(const cJSON *o, const char *key, int *failed)
 {
-    memset(out, 0, sizeof(*out));
-    if (!cJSON_IsObject(o)) return;
-    /* Copy before the getters below coerce wrong-typed fields in place, so
-     * _extra returns the wire types. NULL on OOM: _extra then finds nothing. */
-    out->raw = cJSON_Duplicate(o, 1);
+    const char *text = audd_json_get_text(o, key, failed);
+    char *copy = sdup(text);
+    if (text != NULL && copy == NULL) *failed = 1;
+    return copy;
+}
+
+/* `out` is zeroed, and takes `o` over. */
+static void parse_song(audd_stream_callback_song_t *out, cJSON *o, int *failed)
+{
+    out->raw = o;
     out->score = audd_json_get_int(o, "score", 0);
     out->has_audio_id = audd_json_get_id(o, "audio_id", &out->audio_id);
-    out->artist = sdup(audd_json_get_string(o, "artist"));
-    out->title = sdup(audd_json_get_string(o, "title"));
-    out->album = sdup(audd_json_get_string(o, "album"));
-    out->release_date = sdup(audd_json_get_string(o, "release_date"));
-    out->label = sdup(audd_json_get_string(o, "label"));
-    out->song_link = sdup(audd_json_get_string(o, "song_link"));
-    out->isrc = sdup(audd_json_get_string(o, "isrc"));
-    out->upc = sdup(audd_json_get_string(o, "upc"));
+    out->artist = copy_text(o, "artist", failed);
+    out->title = copy_text(o, "title", failed);
+    out->album = copy_text(o, "album", failed);
+    out->release_date = copy_text(o, "release_date", failed);
+    out->label = copy_text(o, "label", failed);
+    out->song_link = copy_text(o, "song_link", failed);
+    out->isrc = copy_text(o, "isrc", failed);
+    out->upc = copy_text(o, "upc", failed);
 }
 
 static void free_song_inner(audd_stream_callback_song_t *s)
@@ -98,6 +105,50 @@ void audd_stream_callback_match_free(audd_stream_callback_match_t *m)
     audd_free(m->timestamp);
     audd_free(m->raw_response);
     audd_free(m);
+}
+
+audd_stream_callback_match_t *audd_match_from_json(cJSON *result, char *raw_response)
+{
+    audd_stream_callback_match_t *m =
+        (audd_stream_callback_match_t *)audd_malloc(sizeof(*m));
+    if (m == NULL) {
+        audd_free(raw_response);
+        return NULL;
+    }
+    memset(m, 0, sizeof(*m));
+    int failed = raw_response == NULL;
+    m->raw_response = raw_response;
+    m->radio_id = audd_json_get_int64(result, "radio_id", 0);
+    m->timestamp = copy_text(result, "timestamp", &failed);
+    m->play_length = audd_json_get_int(result, "play_length", 0);
+
+    cJSON *results = cJSON_GetObjectItemCaseSensitive(result, "results");
+    size_t count = count_songs(results);
+    if (count > 1) {
+        m->alternatives = (audd_stream_callback_song_t *)audd_malloc(
+            (count - 1) * sizeof(*m->alternatives));
+        if (m->alternatives == NULL) {
+            audd_stream_callback_match_free(m);
+            return NULL;
+        }
+        memset(m->alternatives, 0, (count - 1) * sizeof(*m->alternatives));
+        m->alt_count = count - 1;
+    }
+    cJSON *it = count > 0 ? results->child : NULL;
+    for (size_t i = 0; it != NULL;) {
+        cJSON *next = it->next;
+        if (cJSON_IsObject(it)) {
+            parse_song(i == 0 ? &m->song : &m->alternatives[i - 1],
+                       cJSON_DetachItemViaPointer(results, it), &failed);
+            ++i;
+        }
+        it = next;
+    }
+    if (failed) {
+        audd_stream_callback_match_free(m);
+        return NULL;
+    }
+    return m;
 }
 
 void audd_stream_callback_notification_free(audd_stream_callback_notification_t *n)
@@ -151,42 +202,14 @@ audd_error_t audd_parse_callback(const void *body, size_t size,
 
     cJSON *result = cJSON_GetObjectItemCaseSensitive(root, "result");
     if (cJSON_IsObject(result)) {
-        cJSON *results = cJSON_GetObjectItemCaseSensitive(result, "results");
-        size_t count = count_songs(results);
-        if (count == 0) {
+        if (count_songs(cJSON_GetObjectItemCaseSensitive(result, "results")) == 0) {
             if (out_error_message) *out_error_message = audd_strdup("audd: callback result.results is empty");
             cJSON_Delete(root);
             return AUDD_ERR_SERIALIZATION;
         }
-        audd_stream_callback_match_t *m =
-            (audd_stream_callback_match_t *)audd_malloc(sizeof(*m));
-        if (m == NULL) { cJSON_Delete(root); return AUDD_ERR_OUT_OF_MEMORY; }
-        memset(m, 0, sizeof(*m));
-        m->radio_id = audd_json_get_int64(result, "radio_id", 0);
-        m->timestamp = sdup(audd_json_get_string(result, "timestamp"));
-        m->play_length = audd_json_get_int(result, "play_length", 0);
-
-        if (count > 1) {
-            m->alternatives = (audd_stream_callback_song_t *)audd_malloc(
-                (count - 1) * sizeof(*m->alternatives));
-            if (m->alternatives == NULL) {
-                audd_stream_callback_match_free(m);
-                cJSON_Delete(root);
-                return AUDD_ERR_OUT_OF_MEMORY;
-            }
-            memset(m->alternatives, 0, (count - 1) * sizeof(*m->alternatives));
-            m->alt_count = count - 1;
-        }
-        size_t i = 0;
-        for (const cJSON *it = results->child; it != NULL; it = it->next) {
-            if (!cJSON_IsObject(it)) continue;
-            parse_song(i == 0 ? &m->song : &m->alternatives[i - 1], it);
-            ++i;
-        }
-        m->raw_response = audd_strndup((const char *)body, size);
-        *out_match = m;
+        *out_match = audd_match_from_json(result, audd_strndup((const char *)body, size));
         cJSON_Delete(root);
-        return AUDD_OK;
+        return *out_match != NULL ? AUDD_OK : AUDD_ERR_OUT_OF_MEMORY;
     }
 
     if (out_error_message) *out_error_message = audd_strdup("audd: callback body has neither result nor notification");

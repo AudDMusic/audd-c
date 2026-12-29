@@ -85,9 +85,9 @@ typedef enum {
     AUDD_ERR_QUOTA                   = 2,  /* code 902 (see STREAM_LIMIT) */
     AUDD_ERR_SUBSCRIPTION            = 3,  /* codes 904 / 905          */
     AUDD_ERR_CUSTOM_CATALOG_ACCESS   = 4,  /* 904/905 in catalog ctx   */
-    AUDD_ERR_INVALID_REQUEST         = 5,  /* 50 / 51 / 6xx / 7xx / 906 */
+    AUDD_ERR_INVALID_REQUEST         = 5,  /* 50 / 51 / 600-602 / 612 / 7xx / 906 */
     AUDD_ERR_INVALID_AUDIO           = 6,  /* 300 / 400 / 500          */
-    AUDD_ERR_RATE_LIMIT              = 7,  /* 611                      */
+    AUDD_ERR_RATE_LIMIT              = 7,  /* 611 / 613                */
     AUDD_ERR_STREAM_LIMIT            = 8,  /* 610; 902 from audd_streams_add */
     AUDD_ERR_NOT_RELEASED            = 9,  /* 907                      */
     AUDD_ERR_BLOCKED                 = 10, /* 19 / 31337               */
@@ -147,6 +147,21 @@ typedef struct audd_stream_callback_song audd_stream_callback_song_t;
 
 /** Parsed stream-callback notification (lifecycle event). */
 typedef struct audd_stream_callback_notification audd_stream_callback_notification_t;
+
+/** One stored play of a song on a stream. */
+typedef struct audd_stream_play audd_stream_play_t;
+
+/** One page of stored plays. Owns its plays. */
+typedef struct audd_stream_plays_page audd_stream_plays_page_t;
+
+/** Airplay report. Owns its rows. */
+typedef struct audd_stream_report audd_stream_report_t;
+
+/** How often one song was played: a row of an airplay report. */
+typedef struct audd_stream_report_row audd_stream_report_row_t;
+
+/** Airplay report as a CSV or Excel file. */
+typedef struct audd_stream_report_file audd_stream_report_file_t;
 
 /** Result of audd_advanced_find_lyrics: vector of LyricsResult entries. */
 typedef struct audd_lyrics_list audd_lyrics_list_t;
@@ -632,7 +647,7 @@ AUDD_API const audd_stream_callback_song_t *audd_stream_callback_match_get_song(
 AUDD_API size_t audd_stream_callback_match_alternatives_count(const audd_stream_callback_match_t *m);
 AUDD_API const audd_stream_callback_song_t *audd_stream_callback_match_get_alternative(const audd_stream_callback_match_t *m, size_t i);
 
-/** Full unparsed JSON for the callback body. Owned by `m`. */
+/** Full unparsed JSON for the callback body, or for the stored play. Owned by `m`. */
 AUDD_API const char *audd_stream_callback_match_raw_response(const audd_stream_callback_match_t *m);
 
 /* Stream callback song getters. */
@@ -668,6 +683,185 @@ AUDD_API int         audd_stream_callback_notification_get_code(const audd_strea
 AUDD_API const char *audd_stream_callback_notification_get_message(const audd_stream_callback_notification_t *n);
 AUDD_API int         audd_stream_callback_notification_get_time(const audd_stream_callback_notification_t *n);
 AUDD_API const char *audd_stream_callback_notification_raw_response(const audd_stream_callback_notification_t *n);
+
+/* ---------------------------------------------------------------------- *
+ * Streams: stored plays and airplay reports                                *
+ * ---------------------------------------------------------------------- *
+ *
+ * AudD stores the plays of all of your streams for 13 months, if your account
+ * has a callback URL (https://audd.tech/empty/ is enough). The first plays
+ * are from December 19, 2026.
+ *
+ * Times are in seconds since 1970 (UTC), like those from time(), and 0 means
+ * "not given". A range has the plays that started at from_time or later, and
+ * before to_time. To turn a date into such a time, use timegm: it reads the
+ * date as UTC. Not every C library has it; on Windows, it's _mkgmtime. mktime
+ * reads the date as local time.
+ *
+ * Begin with zeroed options and set what you need:
+ *   audd_streams_plays_options_t options = {0};
+ *
+ * A request for plays waits up to 90 seconds for the answer, and one for a
+ * report up to 150, or for the client's standard_timeout_seconds if that's
+ * longer.
+ */
+
+typedef struct {
+    /** The IDs of the streams, and how many there are. NULL and 0: all of
+     *  your streams, also the ones you've deleted. */
+    const int *radio_ids;
+    size_t     radio_id_count;
+    /** 0: 24 hours before to_time. The range can be of any length. */
+    int64_t from_time;
+    /** 0: now. */
+    int64_t to_time;
+    /** "asc" for the oldest plays first, "desc" for the newest. NULL: "asc". */
+    const char *order;
+    /** How many plays each request asks for, up to 1000. 0: 100. A larger
+     *  number is faster, but if your callbacks have data from Apple Music or
+     *  Spotify, 1000 plays can be 12 MB. */
+    int page_size;
+    /** Additional form fields the typed params don't cover, as a
+     *  NULL-terminated alternating key/value array. Typed params win on
+     *  collision. NULL to send no extras. */
+    const char **extra_parameters;
+} audd_streams_plays_options_t;
+
+/** Gets one play; it's valid only during the call. Return 0 to go on, or
+ *  another value to stop. */
+typedef int (*audd_on_play_fn)(const audd_stream_play_t *play, void *ud);
+
+/**
+ * Call on_play for each play in a time range, one after another, on this
+ * thread. The pages are requested one by one, when they're needed, and only
+ * one of them is in memory.
+ *
+ * options may be NULL. Returns AUDD_OK after the last play, and when on_play
+ * has stopped it. When a request fails, returns its error; on_play has had the
+ * plays from the requests before it. After audd_client_close, there are no
+ * more calls, and it returns AUDD_ERR_CLOSED.
+ */
+AUDD_API audd_error_t audd_streams_plays(audd_client_t *client,
+                                         const audd_streams_plays_options_t *options,
+                                         audd_on_play_fn on_play,
+                                         void *user_data);
+
+typedef struct {
+    /** As in audd_streams_plays_options_t, but the range can be up to 92 days
+     *  long. */
+    const int  *radio_ids;
+    size_t      radio_id_count;
+    int64_t     from_time;
+    int64_t     to_time;
+    const char *order;
+    /** How many plays you want on the page, up to 1000. 0: 100. */
+    int limit;
+    /** audd_stream_plays_page_get_next_cursor of the page before this one.
+     *  Only limit is needed with it. NULL: the first page. */
+    const char *cursor;
+    /** Additional form fields the typed params don't cover, as a
+     *  NULL-terminated alternating key/value array. Typed params win on
+     *  collision. NULL to send no extras. */
+    const char **extra_parameters;
+} audd_streams_plays_page_options_t;
+
+/** Get one page of plays; audd_streams_plays goes through all of them.
+ *  options may be NULL. Caller frees the page, and its plays with it, with
+ *  audd_stream_plays_page_free. On an error, *out_page is NULL. */
+AUDD_API audd_error_t audd_streams_plays_page(audd_client_t *client,
+                                              const audd_streams_plays_page_options_t *options,
+                                              audd_stream_plays_page_t **out_page);
+
+AUDD_API void   audd_stream_plays_page_free(audd_stream_plays_page_t *page);
+AUDD_API size_t audd_stream_plays_page_count(const audd_stream_plays_page_t *page);
+AUDD_API const audd_stream_play_t *audd_stream_plays_page_at(const audd_stream_plays_page_t *page, size_t i);
+/** The cursor for the next page. NULL on the last page. Owned by the page. */
+AUDD_API const char *audd_stream_plays_page_get_next_cursor(const audd_stream_plays_page_t *page);
+
+/** The ID of the play. It's the same in every request, so you can use it as a
+ *  key. Owned by the play. */
+AUDD_API const char *audd_stream_play_get_play_id(const audd_stream_play_t *p);
+/** When the play started, in seconds since 1970. */
+AUDD_API int64_t     audd_stream_play_get_start_time(const audd_stream_play_t *p);
+/** What the callback for this play had: the song, the stream and the length.
+ *  Read it with the audd_stream_callback_match_* getters. The length is 0 for
+ *  streams with callbacks="before". Owned by the play: don't free it. */
+AUDD_API const audd_stream_callback_match_t *audd_stream_play_get_match(const audd_stream_play_t *p);
+/** Read a field outside the getters by JSON key: the field's raw JSON. NULL
+ *  when the play doesn't have it. Owned by the play. */
+AUDD_API const char *audd_stream_play_extra(const audd_stream_play_t *p, const char *key);
+
+typedef struct {
+    /** NULL and 0: all of your streams, also the ones you've deleted. */
+    const int *radio_ids;
+    size_t     radio_id_count;
+    /** Both are required. The range can be up to 92 days long. */
+    int64_t from_time;
+    int64_t to_time;
+    /** "stream,song,day", "stream,song", "song,day" or "song". NULL:
+     *  "stream,song,day". */
+    const char *group_by;
+    /** The time zone for the days, for example "Europe/Berlin". NULL: "UTC". */
+    const char *timezone;
+    /** Additional form fields the typed params don't cover, as a
+     *  NULL-terminated alternating key/value array. Typed params win on
+     *  collision. NULL to send no extras. */
+    const char **extra_parameters;
+} audd_streams_report_options_t;
+
+/** Get how often each song was played, as rows. Caller frees the report, and
+ *  its rows with it, with audd_stream_report_free. On an error, *out_report
+ *  is NULL. */
+AUDD_API audd_error_t audd_streams_report(audd_client_t *client,
+                                          const audd_streams_report_options_t *options,
+                                          audd_stream_report_t **out_report);
+
+AUDD_API void   audd_stream_report_free(audd_stream_report_t *report);
+AUDD_API size_t audd_stream_report_count(const audd_stream_report_t *report);
+AUDD_API const audd_stream_report_row_t *audd_stream_report_at(const audd_stream_report_t *report, size_t i);
+
+/** The stream. 0 if the report isn't grouped by stream. */
+AUDD_API int64_t     audd_stream_report_row_get_radio_id(const audd_stream_report_row_t *r);
+/** The day, YYYY-MM-DD, in the time zone of the report. "" if the report isn't
+ *  grouped by day. */
+AUDD_API const char *audd_stream_report_row_get_date(const audd_stream_report_row_t *r);
+/* The texts about the song are "" without a value. */
+AUDD_API const char *audd_stream_report_row_get_artist(const audd_stream_report_row_t *r);
+AUDD_API const char *audd_stream_report_row_get_title(const audd_stream_report_row_t *r);
+AUDD_API const char *audd_stream_report_row_get_album(const audd_stream_report_row_t *r);
+AUDD_API const char *audd_stream_report_row_get_label(const audd_stream_report_row_t *r);
+AUDD_API const char *audd_stream_report_row_get_isrc(const audd_stream_report_row_t *r);
+AUDD_API const char *audd_stream_report_row_get_upc(const audd_stream_report_row_t *r);
+/** Songs from your custom catalog have audio_id instead of artist/title.
+ *  audd_stream_report_row_has_audio_id reports whether a row has it;
+ *  audd_stream_report_row_get_audio_id returns it (0 when absent). */
+AUDD_API int         audd_stream_report_row_has_audio_id(const audd_stream_report_row_t *r);
+AUDD_API int         audd_stream_report_row_get_audio_id(const audd_stream_report_row_t *r);
+/** How many plays. */
+AUDD_API int         audd_stream_report_row_get_plays(const audd_stream_report_row_t *r);
+/** For how long the song was played in all of these plays together, in
+ *  seconds. Plays without a length count as 0, for example all plays of
+ *  streams with callbacks="before". */
+AUDD_API int         audd_stream_report_row_get_play_length(const audd_stream_report_row_t *r);
+/** Read a field outside the getters by JSON key: the field's raw JSON. NULL
+ *  when the row doesn't have it. Owned by the report. */
+AUDD_API const char *audd_stream_report_row_extra(const audd_stream_report_row_t *r, const char *key);
+
+/** Get the same report as a file: format is "csv" or "xlsx" (Excel). Caller
+ *  frees the file with audd_stream_report_file_free. On an error, *out_file
+ *  is NULL. */
+AUDD_API audd_error_t audd_streams_report_file(audd_client_t *client,
+                                               const audd_streams_report_options_t *options,
+                                               const char *format,
+                                               audd_stream_report_file_t **out_file);
+
+AUDD_API void        audd_stream_report_file_free(audd_stream_report_file_t *file);
+/** The bytes of the file. They can have zeros in them: use the size. */
+AUDD_API const void *audd_stream_report_file_get_data(const audd_stream_report_file_t *file);
+AUDD_API size_t      audd_stream_report_file_get_size(const audd_stream_report_file_t *file);
+/** A name for the file without folders, for example
+ *  "audd-airplay-20261201-20261231.csv". */
+AUDD_API const char *audd_stream_report_file_get_filename(const audd_stream_report_file_t *file);
 
 /* ---------------------------------------------------------------------- *
  * Streams: longpoll category derivation (pure function)                    *

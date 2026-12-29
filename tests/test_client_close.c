@@ -128,7 +128,7 @@ void test_close_aborts_a_waiting_request(void)
 
 void test_close_cuts_a_retry_pause_short(void)
 {
-    mock_response_t script[] = { { 503, "" } };
+    mock_response_t script[] = { { 503, "busy" } };
     serve(script, 1, 0);
     call_t call = { mock_client(20000), AUDD_OK, 0 };
     pthread_t th;
