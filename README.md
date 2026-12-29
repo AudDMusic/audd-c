@@ -19,6 +19,9 @@ sudo apt-get install libcurl4-openssl-dev cmake
 
 # macOS (libcurl is there already)
 brew install cmake
+
+# Windows
+vcpkg install curl
 ```
 
 Drop the SDK into your CMake project via `FetchContent`:
@@ -27,14 +30,14 @@ Drop the SDK into your CMake project via `FetchContent`:
 include(FetchContent)
 FetchContent_Declare(audd
     GIT_REPOSITORY https://github.com/AudDMusic/audd-c.git
-    GIT_TAG        v1.5.20
+    GIT_TAG        v1.6.0
 )
 FetchContent_MakeAvailable(audd)
 
 target_link_libraries(your_app PRIVATE audd)
 ```
 
-On Windows, version 1.5.20 doesn't build. Until the next version is out, write `GIT_TAG main`, run `vcpkg install curl`, and pass vcpkg's toolchain file to CMake: `-DCMAKE_TOOLCHAIN_FILE=C:/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake`.
+On Windows, pass vcpkg's toolchain file to CMake, so that it finds libcurl: `-DCMAKE_TOOLCHAIN_FILE=C:/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake`.
 
 Or build & install system-wide:
 
@@ -117,9 +120,9 @@ for (size_t i = 0; i < audd_enterprise_result_count(r); ++i) {
 audd_enterprise_result_free(r);
 ```
 
-Version 1.5.20 requires a C99 compiler on a POSIX system (Linux, macOS).
+Requires a C99 compiler on Linux, macOS or Windows.
 
-All texts are UTF-8, also the paths of files. On Windows, call `SetConsoleOutputCP(CP_UTF8)` before you print them to the console.
+All texts are UTF-8, also the paths of files. On Windows, call `SetConsoleOutputCP(CP_UTF8)` from `windows.h` before you print them to the console.
 
 ## Authentication
 
@@ -248,7 +251,7 @@ case AUDD_OK: break;
 case AUDD_ERR_AUTHENTICATION: /* 900 / 901 / 903 — token problems */ break;
 case AUDD_ERR_QUOTA:          /* 902 — quota exceeded */            break;
 case AUDD_ERR_INVALID_AUDIO:  /* 300 / 400 / 500 — audio is bad */   break;
-case AUDD_ERR_RATE_LIMIT:     /* 611 — back off and retry */         break;
+case AUDD_ERR_RATE_LIMIT:     /* 611 / 613 — back off and retry */   break;
 case AUDD_ERR_SERVER:         /* 5xx, non-JSON gateway */            break;
 default:
     fprintf(stderr, "audd: %s — %s\n",
@@ -304,6 +307,11 @@ Retries are cost-aware:
 - Custom-catalog uploads are never retried automatically (see
   [Custom catalog](#custom-catalog-advanced)).
 
+A request that uses a deprecated parameter is answered as before, and the SDK
+writes the API's message about it to stderr. To receive the message instead,
+call `audd_client_set_on_deprecation(client, fn, user_data)` before the first
+request.
+
 ### Plugging in a custom allocator
 
 Embedded targets, profilers, or sandboxes can replace the SDK's allocator
@@ -325,8 +333,9 @@ bundled cJSON parser; libcurl keeps its own allocator.
 
 Stream recognition turns AudD into a continuous monitor for an audio
 stream (internet radio, Twitch, YouTube live, raw HLS/Icecast) and
-notifies you for every recognized song. Set up streams once, then either
-receive matches via a callback URL or longpoll for them.
+notifies you for every recognized song. Set up streams once, then receive
+matches via a callback URL, longpoll for them, or
+[read the plays later](#past-plays-and-airplay-reports).
 
 ```c
 /* 1. Tell AudD where to POST recognition results for your account. */
@@ -448,6 +457,98 @@ api_token. That consumer builds a client without a token and passes the
 category to `audd_longpoll_run_with_handle(lp, consumer, category, NULL, &cb)`;
 longpoll requests carry no token.
 
+### Past plays and airplay reports
+
+AudD stores the plays of your streams for 13 months, so you can also read
+them later, without a server of your own. `audd_streams_plays` goes through
+all the plays in a time range, and calls your function for each one:
+
+```c
+#define OR_NONE(x) ((x) ? (x) : "(none)")
+
+static int on_play(const audd_stream_play_t *play, void *user_data)
+{
+    const audd_stream_callback_match_t *match = audd_stream_play_get_match(play);
+    const audd_stream_callback_song_t *song = audd_stream_callback_match_get_song(match);
+    printf("%s %s — %s\n", OR_NONE(audd_stream_callback_match_get_timestamp(match)),
+           OR_NONE(audd_stream_callback_song_get_artist(song)),
+           OR_NONE(audd_stream_callback_song_get_title(song)));
+    return 0; /* go on; another value stops */
+}
+
+/* … */
+const int radio_id = 42;
+const int64_t start = 1797724800; /* December 20, 2026, 00:00 UTC */
+const int64_t end = start + 7 * 24 * 60 * 60;
+
+audd_streams_plays_options_t opts = {
+    .radio_ids = &radio_id, .radio_id_count = 1,
+    .from_time = start, .to_time = end,
+};
+audd_error_t e = audd_streams_plays(client, &opts, on_play, NULL);
+if (e != AUDD_OK) fprintf(stderr, "%s\n", audd_last_error_message(client));
+```
+
+`audd_stream_play_get_match` returns everything that a match from a callback
+has. A play also has an ID (`audd_stream_play_get_play_id`) and a start time
+(`audd_stream_play_get_start_time`). Leave out the `radio_ids` to get the
+plays of all your streams, or pass an array of IDs. Without times, you get the
+last 24 hours. `audd_streams_plays_page` returns a single page with the cursor
+of the next one, for example for a web page with a "Next" button.
+
+Times are in seconds since 1970 (UTC), like those from `time()`. To make one
+from a date, use `timegm` (on Windows, `_mkgmtime`): `mktime` reads the date
+as local time.
+
+`audd_streams_report` counts the plays of each song:
+
+```c
+audd_streams_report_options_t report_opts = {
+    .from_time = start, .to_time = end,
+    .group_by = "song",
+};
+audd_stream_report_t *report = NULL;
+e = audd_streams_report(client, &report_opts, &report);
+if (e != AUDD_OK) fprintf(stderr, "%s\n", audd_last_error_message(client));
+for (size_t i = 0; i < audd_stream_report_count(report); ++i) {
+    const audd_stream_report_row_t *row = audd_stream_report_at(report, i);
+    printf("%d %s — %s\n",
+           audd_stream_report_row_get_plays(row),
+           audd_stream_report_row_get_artist(row),
+           audd_stream_report_row_get_title(row));
+}
+audd_stream_report_free(report);
+```
+
+Without `.group_by`, there's a row for each stream, song and day. The days are
+in UTC, or in the time zone that you set as `.timezone`, for example
+`Europe/Berlin`. If you set one, let the report begin and end at midnight
+there, too: otherwise, the first and the last day aren't complete.
+
+`audd_streams_report_file` gets the same report as a CSV or Excel file:
+
+```c
+audd_stream_report_file_t *file = NULL;
+e = audd_streams_report_file(client, &report_opts, "xlsx", &file);
+if (e == AUDD_OK) {
+    FILE *out = fopen(audd_stream_report_file_get_filename(file), "wb");
+    if (out != NULL) {
+        fwrite(audd_stream_report_file_get_data(file), 1,
+               audd_stream_report_file_get_size(file), out);
+        fclose(out);
+    }
+} else {
+    fprintf(stderr, "%s\n", audd_last_error_message(client));
+}
+audd_stream_report_file_free(file);
+```
+
+A report can cover up to 92 days, and `audd_streams_plays` any number of days.
+The first stored plays are from December 19, 2026, and plays are stored only
+while your account has a callback URL (`https://audd.tech/empty/` is enough).
+The [docs](https://docs.audd.io/streams#past-plays-and-airplay-reports) have
+all the fields.
+
 ## Custom catalog (advanced)
 
 > [!WARNING]
@@ -492,11 +593,14 @@ audd_string_free(response_json);
 - `audd_string_free` releases heap strings returned by accessors that
   explicitly hand off ownership (`audd_streams_get_callback_url`,
   `audd_advanced_raw_request`). It's NULL-safe.
-- One client can be shared across threads. `audd_client_free` must not run
-  while another thread is still using the client: to stop calls running
-  elsewhere, call `audd_client_close(client)` (they return
-  `AUDD_ERR_CLOSED`, or `AUDD_OK` for a longpoll), wait for those threads to
-  return, then free it.
+- One client can be shared across threads. After a call that failed,
+  `audd_last_error_message`, `audd_last_error_code` and
+  `audd_last_request_id` return the error of the calling thread's own call,
+  whatever other threads do in the meantime.
+- `audd_client_free` must not run while another thread is still using the
+  client: to stop calls running elsewhere, call
+  `audd_client_close(client)` (they return `AUDD_ERR_CLOSED`, or `AUDD_OK`
+  for a longpoll), wait for those threads to return, then free it.
 
 ## License & support
 
