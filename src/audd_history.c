@@ -8,7 +8,7 @@
 
 #include "../vendor/cJSON/cJSON.h"
 
-/* One request can ask for at most 92 days, so a longer range is split: as long
+/* One request can ask for at most 93 days, so a longer range is split: as long
  * as more than 91 days are left, 90 days are cut off. The last part then has
  * more than 1 day and at most 91, so a clock that is wrong by some hours
  * doesn't matter. */
@@ -50,7 +50,7 @@ struct audd_stream_report_row {
     const char *isrc;
     const char *upc;
     int         has_audio_id;
-    int         audio_id;
+    int64_t     audio_id;
     int         plays;
     int         play_length;
 };
@@ -468,7 +468,7 @@ int64_t audd_stream_report_row_get_radio_id(const audd_stream_report_row_t *r)
 { return r ? r->radio_id : 0; }
 int audd_stream_report_row_has_audio_id(const audd_stream_report_row_t *r)
 { return r && r->has_audio_id; }
-int audd_stream_report_row_get_audio_id(const audd_stream_report_row_t *r)
+int64_t audd_stream_report_row_get_audio_id(const audd_stream_report_row_t *r)
 { return r ? r->audio_id : 0; }
 int audd_stream_report_row_get_plays(const audd_stream_report_row_t *r)
 { return r ? r->plays : 0; }

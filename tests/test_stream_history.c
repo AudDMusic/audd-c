@@ -39,7 +39,7 @@
 #define PLAYS(plays, cursor) SUCCESS("{\"plays\":[" plays "],\"next_cursor\":" cursor "}")
 #define API_ERROR(code, message) \
     "{\"status\":\"error\",\"error\":{\"error_code\":" #code ",\"error_message\":\"" message "\"}}"
-#define TOO_LONG "from `from_time` to `to_time` can be at most 92 days."
+#define TOO_LONG "from `from_time` to `to_time` can be at most 93 days."
 
 #define CSV_TYPE "Content-Type: text/csv; charset=utf-8\r\n"
 #define XLSX_TYPE "content-type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n"
@@ -285,7 +285,7 @@ void test_the_errors_of_the_api(void)
     TEST_ASSERT_EQUAL_INT(AUDD_ERR_INVALID_REQUEST, audd_streams_plays_page(client, NULL, &page));
     TEST_ASSERT_NULL(page);
     TEST_ASSERT_EQUAL_INT(612, audd_last_error_code(client));
-    TEST_ASSERT_NOT_NULL(strstr(audd_last_error_message(client), "at most 92 days"));
+    TEST_ASSERT_NOT_NULL(strstr(audd_last_error_message(client), "at most 93 days"));
     TEST_ASSERT_EQUAL_INT(AUDD_ERR_SUBSCRIPTION, audd_streams_plays_page(client, NULL, &page));
     TEST_ASSERT_EQUAL_INT(904, audd_last_error_code(client));
 }

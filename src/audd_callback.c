@@ -10,7 +10,7 @@
 struct audd_stream_callback_song {
     int   score;
     int   has_audio_id;
-    int   audio_id;
+    int64_t audio_id;
     cJSON *raw;   /* the song object as received, for _extra */
     char *artist;
     char *title;
@@ -245,8 +245,10 @@ int audd_stream_callback_song_get_score(const audd_stream_callback_song_t *s)
 { return s ? s->score : 0; }
 int audd_stream_callback_song_has_audio_id(const audd_stream_callback_song_t *s)
 { return s && s->has_audio_id; }
-int audd_stream_callback_song_get_audio_id(const audd_stream_callback_song_t *s)
+int64_t audd_stream_callback_song_get_audio_id64(const audd_stream_callback_song_t *s)
 { return s ? s->audio_id : 0; }
+int audd_stream_callback_song_get_audio_id(const audd_stream_callback_song_t *s)
+{ return s ? audd_id_as_int(s->audio_id) : 0; }
 
 const char *audd_stream_callback_song_extra(const audd_stream_callback_song_t *s,
                                             const char *key)

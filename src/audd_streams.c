@@ -46,6 +46,10 @@ long audd_streams_timeout(const char *path, long standard_timeout_seconds)
     /* The API gives up after 1 minute for plays and after 2 minutes for a report. */
     if (strcmp(path, "/getStreamPlays/") == 0) needed = 90;
     if (strcmp(path, "/getStreamReport/") == 0) needed = 150;
+    /* It can take a minute to answer about a custom catalog. For an upload, the
+     * time also includes sending the file. */
+    if (strcmp(path, "/list/") == 0 || strcmp(path, "/delete/") == 0) needed = 90;
+    if (strcmp(path, "/upload/") == 0) needed = 300;
     return needed > standard_timeout_seconds ? needed : standard_timeout_seconds;
 }
 

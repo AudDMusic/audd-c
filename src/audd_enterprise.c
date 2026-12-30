@@ -11,7 +11,7 @@
 struct audd_enterprise_match {
     int   score;
     int   has_audio_id;
-    int   audio_id;
+    int64_t audio_id;
     char *timecode;
     char *artist;
     char *title;
@@ -230,8 +230,10 @@ GETTER_DBL(end_seconds)
 
 int audd_enterprise_match_has_audio_id(const audd_enterprise_match_t *m)
 { return m && m->has_audio_id; }
-int audd_enterprise_match_get_audio_id(const audd_enterprise_match_t *m)
+int64_t audd_enterprise_match_get_audio_id64(const audd_enterprise_match_t *m)
 { return m ? m->audio_id : 0; }
+int audd_enterprise_match_get_audio_id(const audd_enterprise_match_t *m)
+{ return m ? audd_id_as_int(m->audio_id) : 0; }
 
 int audd_enterprise_match_is_custom_match(const audd_enterprise_match_t *m)
 { return m && m->has_audio_id; }

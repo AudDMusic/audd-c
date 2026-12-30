@@ -25,6 +25,7 @@ set(AUDD_TEST_FILES
     test_longpoll_http.c
     test_recognize_http.c
     test_client_close.c
+    test_custom_catalog.c
     test_files.c
     test_last_error.c
     test_argument_errors.c

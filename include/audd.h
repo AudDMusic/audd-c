@@ -87,7 +87,7 @@ typedef enum {
     AUDD_ERR_CUSTOM_CATALOG_ACCESS   = 4,  /* 904/905 in catalog ctx   */
     AUDD_ERR_INVALID_REQUEST         = 5,  /* 50 / 51 / 600-602 / 612 / 7xx / 906 */
     AUDD_ERR_INVALID_AUDIO           = 6,  /* 300 / 400 / 500          */
-    AUDD_ERR_RATE_LIMIT              = 7,  /* 611 / 613                */
+    AUDD_ERR_RATE_LIMIT              = 7,  /* 611 / 613 / 614          */
     AUDD_ERR_STREAM_LIMIT            = 8,  /* 610; 902 from audd_streams_add */
     AUDD_ERR_NOT_RELEASED            = 9,  /* 907                      */
     AUDD_ERR_BLOCKED                 = 10, /* 19 / 31337               */
@@ -162,6 +162,12 @@ typedef struct audd_stream_report_row audd_stream_report_row_t;
 
 /** Airplay report as a CSV or Excel file. */
 typedef struct audd_stream_report_file audd_stream_report_file_t;
+
+/** One song in your custom catalog. */
+typedef struct audd_catalog_song audd_catalog_song_t;
+
+/** The songs in your custom catalog. Owns its songs. */
+typedef struct audd_catalog_song_list audd_catalog_song_list_t;
 
 /** Result of audd_advanced_find_lyrics: vector of LyricsResult entries. */
 typedef struct audd_lyrics_list audd_lyrics_list_t;
@@ -363,9 +369,12 @@ AUDD_API const char *audd_recognition_get_upc(const audd_recognition_t *r);
 
 /** Custom-DB matches set audio_id; public-DB matches set artist/title.
  *  audd_recognition_has_audio_id reports whether audio_id was returned.
- *  audd_recognition_get_audio_id returns its int value (0 when absent). */
-AUDD_API int audd_recognition_has_audio_id(const audd_recognition_t *r);
-AUDD_API int audd_recognition_get_audio_id(const audd_recognition_t *r);
+ *  audd_recognition_get_audio_id64 returns it (0 when absent).
+ *  audd_recognition_get_audio_id does, too, but returns 0 for an audio_id that
+ *  doesn't fit into an int. */
+AUDD_API int     audd_recognition_has_audio_id(const audd_recognition_t *r);
+AUDD_API int64_t audd_recognition_get_audio_id64(const audd_recognition_t *r);
+AUDD_API int     audd_recognition_get_audio_id(const audd_recognition_t *r);
 AUDD_API int audd_recognition_is_public_match(const audd_recognition_t *r);
 AUDD_API int audd_recognition_is_custom_match(const audd_recognition_t *r);
 
@@ -513,8 +522,11 @@ AUDD_API int         audd_enterprise_match_get_end_offset(const audd_enterprise_
 
 /** Custom-catalog matches set audio_id; public-catalog matches set artist/title.
  *  audd_enterprise_match_has_audio_id reports whether audio_id was returned.
- *  audd_enterprise_match_get_audio_id returns its int value (0 when absent). */
+ *  audd_enterprise_match_get_audio_id64 returns it (0 when absent).
+ *  audd_enterprise_match_get_audio_id does, too, but returns 0 for an audio_id
+ *  that doesn't fit into an int. */
 AUDD_API int         audd_enterprise_match_has_audio_id(const audd_enterprise_match_t *m);
+AUDD_API int64_t     audd_enterprise_match_get_audio_id64(const audd_enterprise_match_t *m);
 AUDD_API int         audd_enterprise_match_get_audio_id(const audd_enterprise_match_t *m);
 AUDD_API int         audd_enterprise_match_is_public_match(const audd_enterprise_match_t *m);
 AUDD_API int         audd_enterprise_match_is_custom_match(const audd_enterprise_match_t *m);
@@ -663,8 +675,11 @@ AUDD_API const char *audd_stream_callback_song_get_upc(const audd_stream_callbac
 
 /** Custom-catalog matches carry audio_id instead of artist/title.
  *  audd_stream_callback_song_has_audio_id reports whether it was returned;
- *  audd_stream_callback_song_get_audio_id returns it (0 when absent). */
+ *  audd_stream_callback_song_get_audio_id64 returns it (0 when absent);
+ *  audd_stream_callback_song_get_audio_id does, too, but returns 0 for an
+ *  audio_id that doesn't fit into an int. */
 AUDD_API int         audd_stream_callback_song_has_audio_id(const audd_stream_callback_song_t *s);
+AUDD_API int64_t     audd_stream_callback_song_get_audio_id64(const audd_stream_callback_song_t *s);
 AUDD_API int         audd_stream_callback_song_get_audio_id(const audd_stream_callback_song_t *s);
 
 /** Read a field outside the typed surface by JSON key, for example the
@@ -747,7 +762,7 @@ AUDD_API audd_error_t audd_streams_plays(audd_client_t *client,
                                          void *user_data);
 
 typedef struct {
-    /** As in audd_streams_plays_options_t, but the range can be up to 92 days
+    /** As in audd_streams_plays_options_t, but the range can be up to 93 days
      *  long. */
     const int  *radio_ids;
     size_t      radio_id_count;
@@ -795,7 +810,7 @@ typedef struct {
     /** NULL and 0: all of your streams, also the ones you've deleted. */
     const int *radio_ids;
     size_t     radio_id_count;
-    /** Both are required. The range can be up to 92 days long. */
+    /** Both are required. The range can be up to 93 days long. */
     int64_t from_time;
     int64_t to_time;
     /** "stream,song,day", "stream,song", "song,day" or "song". NULL:
@@ -836,7 +851,7 @@ AUDD_API const char *audd_stream_report_row_get_upc(const audd_stream_report_row
  *  audd_stream_report_row_has_audio_id reports whether a row has it;
  *  audd_stream_report_row_get_audio_id returns it (0 when absent). */
 AUDD_API int         audd_stream_report_row_has_audio_id(const audd_stream_report_row_t *r);
-AUDD_API int         audd_stream_report_row_get_audio_id(const audd_stream_report_row_t *r);
+AUDD_API int64_t     audd_stream_report_row_get_audio_id(const audd_stream_report_row_t *r);
 /** How many plays. */
 AUDD_API int         audd_stream_report_row_get_plays(const audd_stream_report_row_t *r);
 /** For how long the song was played in all of these plays together, in
@@ -1045,10 +1060,14 @@ AUDD_API void audd_longpoll_close(audd_longpoll_t *handle);
  * Custom catalog                                                           *
  * ---------------------------------------------------------------------- *
  *
- * NOT music recognition. Adds songs to your account's private fingerprint
- * database so AudD's recognition can later identify your own tracks for
- * your account only. Requires custom-catalog access on your token:
- * contact api@audd.io.
+ * NOT music recognition. Manages the songs in your account's private
+ * fingerprint database, so AudD's recognition can identify your own tracks for
+ * your account only. Requires custom-catalog access on your token: contact
+ * api@audd.io. With this access, audd_recognize searches your catalog instead
+ * of our music database.
+ *
+ * Every function here returns AUDD_ERR_CUSTOM_CATALOG_ACCESS when the token
+ * lacks access.
  */
 
 /**
@@ -1057,7 +1076,12 @@ AUDD_API void audd_longpoll_close(audd_longpoll_t *handle);
  *
  * Sent once and never retried automatically: check the error before sending
  * it again (an upload to an audio_id that already holds a song replaces it).
- * Returns AUDD_ERR_CUSTOM_CATALOG_ACCESS when the token lacks access.
+ *
+ * Track audio_id <-> song mappings on your side: audd_custom_catalog_list
+ * returns the IDs that are in the catalog, and audd_custom_catalog_delete
+ * removes a song.
+ *
+ * The formats and the limits: https://docs.audd.io/upload_audio_endpoint
  */
 AUDD_API audd_error_t audd_custom_catalog_add(audd_client_t *client,
                                                 int audio_id,
@@ -1070,6 +1094,39 @@ AUDD_API audd_error_t audd_custom_catalog_add_bytes(audd_client_t *client,
                                                      int audio_id,
                                                      const void *data,
                                                      size_t size);
+
+/** The same two functions for an audio_id of any size. */
+AUDD_API audd_error_t audd_custom_catalog_add64(audd_client_t *client,
+                                                  int64_t audio_id,
+                                                  const char *source);
+AUDD_API audd_error_t audd_custom_catalog_add_bytes64(audd_client_t *client,
+                                                       int64_t audio_id,
+                                                       const void *data,
+                                                       size_t size);
+
+/** Get all the songs in your catalog, sorted by their audio_id. A song that's
+ *  still being added isn't in the list yet. Caller frees the list, and its
+ *  songs with it, with audd_catalog_song_list_free. On an error, *out_list is
+ *  NULL. */
+AUDD_API audd_error_t audd_custom_catalog_list(audd_client_t *client,
+                                                 audd_catalog_song_list_t **out_list);
+
+AUDD_API void   audd_catalog_song_list_free(audd_catalog_song_list_t *list);
+AUDD_API size_t audd_catalog_song_list_count(const audd_catalog_song_list_t *list);
+/** The song at `i`, NULL past the end. Borrowed from the list. */
+AUDD_API const audd_catalog_song_t *audd_catalog_song_list_at(const audd_catalog_song_list_t *list, size_t i);
+
+/** 0 when absent, like the length. */
+AUDD_API int64_t     audd_catalog_song_get_audio_id(const audd_catalog_song_t *s);
+/** How long the song is, in milliseconds. */
+AUDD_API int64_t     audd_catalog_song_get_duration_ms(const audd_catalog_song_t *s);
+/** The unparsed JSON of any other field, or NULL if there's none. Borrowed from
+ *  the list. */
+AUDD_API const char *audd_catalog_song_extra(const audd_catalog_song_t *s, const char *key);
+
+/** Remove a song from your catalog. It isn't recognized anymore after that. If
+ *  there's no song with this audio_id, that isn't an error. */
+AUDD_API audd_error_t audd_custom_catalog_delete(audd_client_t *client, int64_t audio_id);
 
 /* ---------------------------------------------------------------------- *
  * Advanced (lyrics + raw escape hatch)                                     *

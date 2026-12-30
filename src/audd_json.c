@@ -262,15 +262,17 @@ double audd_json_get_double(const cJSON *obj, const char *key, double def)
     return def;
 }
 
-int audd_json_get_id(const cJSON *obj, const char *key, int *out)
+int audd_json_get_id(const cJSON *obj, const char *key, int64_t *out)
 {
     if (obj == NULL || out == NULL) return 0;
     cJSON *it = cJSON_GetObjectItemCaseSensitive(obj, key);
     if (it == NULL) return 0;
-    int64_t v = 0;
-    if (!audd_json_node_to_int64(it, &v) || v > INT_MAX || v < INT_MIN) return 0;
-    *out = (int)v; /* truncated toward 0 */
-    return 1;
+    return audd_json_node_to_int64(it, out);
+}
+
+int audd_id_as_int(int64_t id)
+{
+    return id > INT_MAX || id < INT_MIN ? 0 : (int)id;
 }
 
 int audd_json_has(const cJSON *obj, const char *key)
@@ -327,6 +329,7 @@ char *audd_json_print_field(const cJSON *obj, const char *key)
  * ------------------------------------------------------------------ */
 
 static const int kHttpClientErrorFloor = 400;
+static const long kHttpTooLarge = 413;
 static const int kDeprecatedParamsCode = 51;
 
 /* If `block`, the "error" or "warning" of a response, has the code for a
@@ -372,6 +375,11 @@ audd_error_t audd_decode_or_raise(audd_client_t *client,
     audd_client_clear_error(client);
 
     if (resp->json == NULL) {
+        if (custom_catalog_context && resp->status == kHttpTooLarge) {
+            audd_client_set_error(client, "HTTP 413: the file is too large to upload. "
+                "Pass its URL instead, and our server downloads it", 0);
+            return AUDD_ERR_INVALID_AUDIO;
+        }
         if (resp->status >= kHttpClientErrorFloor) {
             char *msg = audd_aprintf("HTTP %ld with non-JSON response body",
                                      resp->status);
@@ -406,7 +414,7 @@ audd_error_t audd_decode_or_raise(audd_client_t *client,
         audd_free(full);
         if (custom_catalog_context && (code == 904 || code == 905)) {
             char *override = audd_aprintf(
-                "Adding songs to your custom catalog requires enterprise access "
+                "Using a custom catalog requires enterprise access "
                 "that isn't enabled on your account.\n\n"
                 "Note: the custom-catalog endpoint is for adding songs to your "
                 "private fingerprint database, not for music recognition. If you "

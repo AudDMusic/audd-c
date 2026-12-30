@@ -199,8 +199,8 @@ audd_error_t audd_streams_post(audd_client_t *client,
                                cJSON **out_result,
                                int *out_code);
 
-/* How many seconds a request to a stream method may take: the client's
- * standard_timeout_seconds, or more if the API itself takes longer. */
+/* How many seconds a request to a stream or custom-catalog method may take: the
+ * client's standard_timeout_seconds, or more if the API itself takes longer. */
 long audd_streams_timeout(const char *path, long standard_timeout_seconds);
 
 /* ------------------------------------------------------------------ *
@@ -304,7 +304,9 @@ int         audd_json_get_bool(const cJSON *obj, const char *key, int def);
 /* Optional integer id: 1 + *out when obj[key] is a number or a numeric
  * string; 0 when absent or not convertible (bools/containers/junk never
  * produce a value). */
-int         audd_json_get_id(const cJSON *obj, const char *key, int *out);
+int         audd_json_get_id(const cJSON *obj, const char *key, int64_t *out);
+/* An id for the getters that return an int: 0 if it doesn't fit. */
+int         audd_id_as_int(int64_t id);
 
 /* Get the printed JSON of `obj[key]` as a heap string ("string-quoted",
  * number, true/false, null, object, array). NULL if absent or OOM. */

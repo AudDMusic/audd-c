@@ -467,7 +467,8 @@ before sending it again (an upload to an `audio_id` that already holds a
 song replaces it).
 
 Custom-catalog access requires a separate subscription. Contact
-api@audd.io to get it enabled.
+api@audd.io to get it enabled. With this access, `audd_recognize` searches
+your songs instead of our music database.
 
 ## Advanced
 

@@ -54,13 +54,13 @@ static audd_recognition_t *recognize(const char *body)
     return r;
 }
 
-void test_a_result_that_is_no_object_is_no_match(void)
+void test_a_result_without_an_object_is_no_match(void)
 {
     static const char *const bodies[] = {
         "{\"status\":\"success\",\"result\":null}",
         "{\"status\":\"success\"}",
         "{\"status\":\"success\",\"result\":[]}",
-        "{\"status\":\"success\",\"result\":[{\"title\":\"T\"}]}",
+        "{\"status\":\"success\",\"result\":[\"x\",{\"title\":\"T\"}]}",
         "{\"status\":\"success\",\"result\":\"x\"}",
         "{\"status\":\"success\",\"result\":7}",
         "{\"status\":\"success\",\"result\":true}",
@@ -128,7 +128,7 @@ void test_without_a_function_the_warning_goes_to_stderr(void)
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_a_result_that_is_no_object_is_no_match);
+    RUN_TEST(test_a_result_without_an_object_is_no_match);
     RUN_TEST(test_the_warning_about_a_deprecated_parameter_reaches_the_function);
     RUN_TEST(test_other_warnings_are_no_deprecation);
     RUN_TEST(test_without_a_function_the_warning_goes_to_stderr);

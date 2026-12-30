@@ -21,19 +21,19 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s <audio_id> <file-or-url>\n", argv[0]);
         return 2;
     }
-    int audio_id = atoi(argv[1]);
+    long long audio_id = atoll(argv[1]);
     const char *source = argv[2];
 
     audd_client_t *client = audd_client_new(NULL, NULL);
     if (client == NULL) return 1;
 
-    audd_error_t e = audd_custom_catalog_add(client, audio_id, source);
+    audd_error_t e = audd_custom_catalog_add64(client, audio_id, source);
     if (e != AUDD_OK) {
         fprintf(stderr, "%s\n", audd_last_error_message(client));
         audd_client_free(client);
         return 1;
     }
-    printf("ok: %s stored under audio_id=%d\n", source, audio_id);
+    printf("ok: %s stored under audio_id=%lld\n", source, audio_id);
     audd_client_free(client);
     return 0;
 }

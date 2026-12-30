@@ -80,7 +80,7 @@ struct audd_recognition {
     char *upc;
 
     int  has_audio_id;
-    int  audio_id;
+    int64_t audio_id;
 
     audd_apple_music_t *apple_music;
     audd_spotify_t     *spotify;
@@ -344,8 +344,10 @@ SIMPLE_GETTER(const char *, upc, upc)
 
 int audd_recognition_has_audio_id(const audd_recognition_t *r)
 { return r && r->has_audio_id; }
-int audd_recognition_get_audio_id(const audd_recognition_t *r)
+int64_t audd_recognition_get_audio_id64(const audd_recognition_t *r)
 { return r ? r->audio_id : 0; }
+int audd_recognition_get_audio_id(const audd_recognition_t *r)
+{ return r ? audd_id_as_int(r->audio_id) : 0; }
 
 int audd_recognition_is_custom_match(const audd_recognition_t *r)
 { return r && r->has_audio_id; }
@@ -913,6 +915,8 @@ static audd_error_t do_recognize_common(audd_client_t *client,
             return AUDD_ERR_OUT_OF_MEMORY;
         }
     } else {
+        /* A list has all the matches in a custom catalog (all=true): the first one counts. */
+        if (cJSON_IsArray(result)) result = cJSON_GetArrayItem(result, 0);
         if (!cJSON_IsObject(result)) {
             *out_recognition = NULL; /* no match */
         } else {
