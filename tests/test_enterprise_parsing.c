@@ -141,6 +141,24 @@ void test_positions_are_exact_to_the_millisecond(void)
     audd_enterprise_result_free(r);
 }
 
+/* A match from a custom catalog can come without an end_offset. An end of 0
+ * would be before the start. */
+void test_without_an_end_offset_the_end_is_unknown(void)
+{
+    cJSON *obj = cJSON_Parse("[{\"offset\":\"00:24\",\"songs\":["
+        "{\"audio_id\":7,\"start_offset\":1},"
+        "{\"audio_id\":8,\"start_offset\":1,\"end_offset\":0}]}]");
+    audd_enterprise_result_t *r = audd_enterprise_from_json(obj);
+    cJSON_Delete(obj);
+    TEST_ASSERT_EQUAL_INT(2, (int)audd_enterprise_result_count(r));
+    for (size_t i = 0; i < 2; ++i) {
+        const audd_enterprise_match_t *m = audd_enterprise_result_at(r, i);
+        TEST_ASSERT_TRUE(audd_enterprise_match_get_start_seconds(m) == 24.001);
+        TEST_ASSERT_TRUE(audd_enterprise_match_get_end_seconds(m) == -1.0);
+    }
+    audd_enterprise_result_free(r);
+}
+
 void test_custom_catalog_match_audio_id(void)
 {
     /* Full enterprise response for a custom-catalog match (fixture
@@ -209,6 +227,7 @@ int main(void)
     RUN_TEST(test_song_without_score_parses);
     RUN_TEST(test_chunk_offset_to_seconds);
     RUN_TEST(test_positions_are_exact_to_the_millisecond);
+    RUN_TEST(test_without_an_end_offset_the_end_is_unknown);
     RUN_TEST(test_custom_catalog_match_audio_id);
     RUN_TEST(test_public_match_has_no_audio_id);
     RUN_TEST(test_empty_result);

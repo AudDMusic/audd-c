@@ -533,7 +533,8 @@ AUDD_API int         audd_enterprise_match_is_custom_match(const audd_enterprise
 
 /** Where the match plays in the user's file, in seconds (the chunk's position
  *  plus the fragment-relative offset). Returns -1.0 when unknown (the chunk
- *  carried no usable offset); real file positions are always >= 0. Precise
+ *  carried no usable offset, or, for the end, the match has no end_offset);
+ *  real file positions are always >= 0. Precise
  *  because the SDK requests accurate offsets by default. start_offset/
  *  end_offset above are the raw fragment-relative milliseconds behind these. */
 AUDD_API double      audd_enterprise_match_get_start_seconds(const audd_enterprise_match_t *m);

@@ -128,13 +128,14 @@ static void match_from_json(audd_enterprise_match_t *m, const cJSON *o, double b
     m->end_offset = audd_json_get_int(o, "end_offset", 0);
     /* The chunk offset places the fragment in the user's file; start_offset/
      * end_offset are milliseconds within the fragment. Combine them when the
-     * chunk offset is known; otherwise leave the seconds fields at -1.0. */
+     * chunk offset is known; otherwise leave the seconds fields at -1.0.
+     * Without an end_offset, the end is unknown. */
     if (base >= 0.0) {
         /* Whole milliseconds, divided once: 24 + 9.02 is 33.019999999999996,
          * 33020 / 1000 is 33.02. */
         double base_ms = (double)(long long)(base * 1000.0 + 0.5);
         m->start_seconds = (base_ms + m->start_offset) / 1000.0;
-        m->end_seconds = (base_ms + m->end_offset) / 1000.0;
+        if (m->end_offset != 0) m->end_seconds = (base_ms + m->end_offset) / 1000.0;
     }
 }
 
