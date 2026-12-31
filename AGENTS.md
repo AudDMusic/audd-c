@@ -60,7 +60,7 @@ cmake --build build -j
 - Every call that returns an error, except for a `client` that is `NULL`, leaves its message with the client: `audd_client_fail`, `AUDD_FAIL_NULL`, `AUDD_FAIL_MEMORY` (`src/audd_internal.h`). `tests/test_argument_errors.c` covers wrong arguments; extend it when you add a function.
 - Recognition is retried only when no connection could be made and after a 5xx, and custom catalog uploads are never retried automatically.
 - README.md is the full reference. Update it when the public API changes.
-- The version is `AUDD_VERSION` in `include/audd_version.h` and `VERSION` in `CMakeLists.txt`; consumers pin release tags such as `v1.5.20`. Don't tag unless asked.
+- The version is `AUDD_VERSION` in `include/audd_version.h` and `VERSION` in `CMakeLists.txt`; consumers pin release tags such as `v1.6.0`. Don't tag unless asked.
 
 ## Using this SDK in another project
 
@@ -70,7 +70,7 @@ From the README (CMake):
 include(FetchContent)
 FetchContent_Declare(audd
     GIT_REPOSITORY https://github.com/AudDMusic/audd-c.git
-    GIT_TAG        v1.5.20
+    GIT_TAG        v1.6.0
 )
 FetchContent_MakeAvailable(audd)
 

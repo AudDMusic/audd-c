@@ -97,8 +97,6 @@ jobs:
 
   windows:
     name: Windows / MSVC
-    # A new platform: its result doesn't decide yet.
-    continue-on-error: true
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
